@@ -34,3 +34,7 @@ Hero photo by Hieu. [Unsplash](https://unsplash.com/photos/airplane-wing-with-su
 ## Weather
 
 Search for a city from the overview or ask the flight assistant, for example, “Weather in Peshawar, Pakistan.” The city lookup shows current modeled conditions and a three-day forecast in local time. It uses Open-Meteo directly and does not require an OpenRouter key. The default Open-Meteo endpoint is for non-commercial use. [Open-Meteo terms](https://open-meteo.com/en/terms)
+
+## Deploy to Vercel
+
+Import the repository as a Flask project. Set the production environment variables `DATABASE_URL`, `OPENROUTER_API_KEY`, and `AIRLINE_ADMIN_PASSWORD` in Vercel. Set `OPENROUTER_MODEL` only if you want to override the default. Use the pooled Neon connection string and sign in as `operator`. Static assets are served from `public/static`.

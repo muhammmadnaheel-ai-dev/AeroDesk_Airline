@@ -13,7 +13,7 @@ from weather import city_from_question, get_forecast
 
 HERE = Path(__file__).resolve().parent
 load_dotenv(HERE / ".env")
-app = Flask(__name__)
+app = Flask(__name__, static_folder=HERE / "public" / "static", static_url_path="/static")
 app.config["MAX_CONTENT_LENGTH"] = 24 * 1024
 
 TABLES = {
@@ -45,7 +45,7 @@ QUICK_ANSWERS = {
 @app.before_request
 def require_operator():
     password = os.getenv("AIRLINE_ADMIN_PASSWORD")
-    if not password and request.remote_addr in {"127.0.0.1", "::1"}:
+    if not password and not os.getenv("VERCEL") and request.remote_addr in {"127.0.0.1", "::1"}:
         return
     auth = request.authorization
     if password and auth and auth.username == "operator" and hmac.compare_digest(
