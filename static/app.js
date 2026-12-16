@@ -1,0 +1,352 @@
+"use strict";
+const $ = id => document.getElementById(id);
+const groups = [
+  ["Workspace", [["overview", "Overview", "◈"]]],
+  ["Flight operations", [["Flight", "Flights", "✈"], ["Booking", "Bookings", "▤"],
+    ["Ticket", "Tickets", "▱"], ["Payment", "Payments", "◉"]]],
+  ["Network", [["Airline", "Airlines", "◇"], ["Airport", "Airports", "⌖"], ["Aircraft", "Aircraft", "↗"]]],
+  ["People", [["Passenger", "Passengers", "◎"], ["Employee", "Employees", "◌"]]]
+];
+const names = Object.fromEntries(groups.flatMap(([, items]) => items.map(([key, label]) => [key, label])));
+const references = {
+  AirlineID: "Airline", AircraftID: "Aircraft", DepartureAirportID: "Airport",
+  ArrivalAirportID: "Airport", PassengerID: "Passenger", FlightID: "Flight", BookingID: "Booking"
+};
+const choices = {
+  FlightStatus: ["Scheduled", "Delayed", "Departed", "Arrived", "Cancelled"],
+  BookingStatus: ["Pending", "Confirmed", "Cancelled"],
+  PaymentStatus: ["Pending", "Paid", "Refunded"],
+  PaymentMethod: ["Cash", "Card", "Bank Transfer"]
+};
+const labels = {
+  FlightID: "Flight ID", AirlineID: "Airline ID", AirportID: "Airport ID", AircraftID: "Aircraft ID",
+  DepartureAirportID: "Departure airport", ArrivalAirportID: "Arrival airport", PassengerID: "Passenger ID",
+  EmployeeID: "Employee ID", BookingID: "Booking ID", PaymentID: "Payment ID", TicketID: "Ticket ID",
+  PassportNo: "Passport number"
+};
+const label = field => labels[field] ?? field.replace(/([a-z])([A-Z])/g, "$1 $2");
+const pageSize = 10;
+const dateFormat = new Intl.DateTimeFormat("en", { day: "numeric", month: "short", year: "numeric" });
+const timeFormat = new Intl.DateTimeFormat("en", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+let schema, viewVersion = 0, page = 0, visibleRows = [];
+let activeEdit, activeDelete, noticeTimer;
+const history = [];
+
+function node(tag, text, parent, className) {
+  const item = document.createElement(tag);
+  if (text != null) item.textContent = text;
+  if (className) item.className = className;
+  parent?.append(item);
+  return item;
+}
+
+async function api(path, method = "GET", body) {
+  let response;
+  try {
+    response = await fetch(path, { method, headers: body ? { "Content-Type": "application/json" } : {},
+      body: body ? JSON.stringify(body) : undefined });
+  } catch {
+    throw new Error("Connection interrupted. Please try again.");
+  }
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || "Something went wrong. Please try again.");
+  return data;
+}
+
+function statusMessage(container, message, retry) {
+  container.replaceChildren();
+  const info = node("div", message, container, "empty");
+  if (retry) node("button", "Try again", info, "quiet").onclick = retry;
+}
+
+function errorMessage(id, message = "") {
+  $(id).textContent = message;
+  $(id).hidden = !message;
+}
+
+function table(container, headings) {
+  container.replaceChildren();
+  const grid = node("table", null, container);
+  const head = node("tr", null, node("thead", null, grid));
+  headings.forEach(heading => { node("th", heading, head).scope = "col"; });
+  return node("tbody", null, grid);
+}
+
+function dateText(value, withTime = true) {
+  const date = new Date(value.replace(" ", "T") + (value.length === 10 ? "T00:00:00" : ""));
+  if (Number.isNaN(date.getTime())) return value;
+  return withTime ? dateFormat.format(date) + " · " + timeFormat.format(date) : dateFormat.format(date);
+}
+
+function statusCell(cell, value) {
+  const badge = node("span", value, cell, "status");
+  badge.dataset.value = value.toLowerCase();
+}
+
+function showStats(counts = []) {
+  $("stats").replaceChildren();
+  [["Flights", "✈"], ["Active bookings", "▤"], ["Airports", "⌖"], ["Airlines", "◇"]]
+    .forEach(([title, icon], index) => {
+      const card = node("article", null, $("stats"), "stat");
+      node("span", icon, card, "stat-icon").setAttribute("aria-hidden", "true");
+      const content = node("div", null, card);
+      node("strong", counts[index] == null ? "—" : Number(counts[index]).toLocaleString(), content);
+      node("span", title, content);
+    });
+}
+
+async function loadOverview(version) {
+  showStats();
+  statusMessage($("schedule"), "Loading flight schedule…");
+  try {
+    const { counts, flights } = await api("/api/overview");
+    if (version !== viewVersion) return;
+    showStats(counts);
+    if (!flights.length) return statusMessage($("schedule"), "No flights have been added yet.");
+    const body = table($("schedule"), ["Flight", "Airline", "Route", "Departure", "Arrival", "Status"]);
+    for (const [id, airline, from, to, departure, arrival, status] of flights) {
+      const row = node("tr", null, body);
+      node("td", "#" + id, row, "id");
+      node("td", airline, row);
+      node("td", from + " → " + to, row);
+      node("td", dateText(departure), row);
+      node("td", dateText(arrival), row);
+      statusCell(node("td", null, row), status);
+    }
+  } catch (error) {
+    if (version === viewVersion) statusMessage($("schedule"), error.message, render);
+  }
+}
+
+function describeReference(type, row) {
+  if (type === "Aircraft") return row[2] + " · #" + row[0];
+  if (type === "Flight") return "Flight #" + row[0] + " · " + dateText(row[4]);
+  if (type === "Booking") return "Booking #" + row[0] + " · Flight #" + row[2];
+  return row[1] + " · #" + row[0];
+}
+
+function cellText(field, value, links) {
+  if (value == null) return "—";
+  if (field.endsWith("Time")) return dateText(value);
+  if (field.endsWith("Date")) return dateText(value, false);
+  return links[field]?.get(value) || value;
+}
+
+function renderRows(context) {
+  const { type, columns, rows, links } = context;
+  const query = $("search").value.trim().toLowerCase();
+  visibleRows = rows.filter(row => row.some((value, index) =>
+    cellText(columns[index], value, links).toLowerCase().includes(query)));
+  $("record-count").textContent = visibleRows.length + (visibleRows.length === 1 ? " record" : " records");
+  const pages = Math.ceil(visibleRows.length / pageSize);
+  page = Math.max(0, Math.min(page, pages - 1));
+  $("pagination").hidden = pages <= 1;
+  $("page").textContent = (page + 1) + " / " + pages;
+  $("previous").disabled = page === 0;
+  $("next").disabled = page + 1 >= pages;
+  if (!visibleRows.length) return statusMessage($("grid"), query ? "No records match your search." : "No records yet.");
+  const body = table($("grid"), [...columns.map(label), "Actions"]);
+  for (const row of visibleRows.slice(page * pageSize, (page + 1) * pageSize)) {
+    const line = node("tr", null, body);
+    row.forEach((value, index) => {
+      const field = columns[index];
+      const td = node("td", null, line, index === 0 ? "id" : "");
+      if (field.endsWith("Status") && value) statusCell(td, value);
+      else td.textContent = cellText(field, value, links);
+    });
+    const actions = node("div", null, node("td", null, line), "row-actions");
+    const edit = node("button", "Edit", actions, "quiet");
+    edit.setAttribute("aria-label", "Edit " + type + " " + row[0]);
+    edit.onclick = () => openEditor(context, row);
+    const remove = node("button", "Delete", actions, "quiet");
+    remove.setAttribute("aria-label", "Delete " + type + " " + row[0]);
+    remove.onclick = () => openDelete(type, row[0]);
+  }
+}
+
+async function loadRecords(type, version) {
+  const columns = schema[type];
+  $("add").disabled = true;
+  $("search").disabled = true;
+  $("record-count").textContent = "";
+  $("pagination").hidden = true;
+  statusMessage($("grid"), "Loading records…");
+  try {
+    const fields = columns.slice(1).filter(field => references[field]);
+    const related = [...new Set(fields.map(field => references[field]))];
+    const [rows, ...lists] = await Promise.all([type, ...related].map(key => api("/api/" + key)));
+    if (version !== viewVersion) return;
+    const links = Object.fromEntries(fields.map(field => {
+      const target = references[field];
+      const options = lists[related.indexOf(target)].map(row => [row[0], describeReference(target, row)]);
+      return [field, new Map(options)];
+    }));
+    const context = { type, columns, rows, links };
+    $("add").onclick = () => openEditor(context);
+    $("add").disabled = false;
+    $("search").disabled = false;
+    $("search").oninput = () => { page = 0; renderRows(context); };
+    $("previous").onclick = () => { page--; renderRows(context); };
+    $("next").onclick = () => { page++; renderRows(context); };
+    renderRows(context);
+  } catch (error) {
+    if (version === viewVersion) statusMessage($("grid"), error.message, render);
+  }
+}
+
+async function render(reset = false) {
+  const version = ++viewVersion;
+  const type = location.hash.slice(1);
+  const showRecords = type !== "overview" && Object.hasOwn(names, type);
+  const section = showRecords ? type : "overview";
+  for (const link of $("nav").querySelectorAll("a")) {
+    if (link.hash === "#" + section) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  }
+  $("breadcrumb").textContent = names[section];
+  $("title").textContent = showRecords ? names[type] : "Operations overview";
+  $("description").textContent = showRecords ? "Search and manage " + names[type].toLowerCase() + " in your network." :
+    "Monitor your network and manage daily airline operations.";
+  $("overview").hidden = showRecords;
+  $("records").hidden = $("add").hidden = !showRecords;
+  if (reset) { $("search").value = ""; page = 0; }
+  if (!showRecords) return loadOverview(version);
+  $("add").textContent = "+ Add " + type.toLowerCase();
+  if (!schema) {
+    $("add").disabled = $("search").disabled = true;
+    statusMessage($("grid"), "Loading record fields…");
+    try {
+      schema = Object.fromEntries(await api("/api/schema"));
+    } catch (error) {
+      if (version === viewVersion) statusMessage($("grid"), error.message, render);
+      return;
+    }
+  }
+  if (version === viewVersion) return loadRecords(type, version);
+}
+
+function openEditor({type, columns, links}, row) {
+  activeEdit = { type, id: row?.[0] };
+  $("editor-title").textContent = (row ? "Edit " : "Add ") + type.toLowerCase();
+  $("fields").replaceChildren();
+  errorMessage("form-error");
+  for (const [index, field] of columns.slice(1).entries()) {
+    const current = row?.[index + 1] ?? "";
+    const caption = node("label", references[field] && !field.includes("Airport") ? references[field] : label(field), $("fields"));
+    const options = links[field] ?? choices[field]?.map(value => [value, value]);
+    const input = node(options ? "select" : "input", null, caption);
+    input.name = field;
+    input.required = !["BookingDate", "IssueDate"].includes(field);
+    if (options) {
+      node("option", "Select " + caption.firstChild.textContent.toLowerCase(), input).value = "";
+      for (const [value, label] of options) node("option", label, input).value = value;
+      if (choices[field] && field.endsWith("Status") && !row) input.value = choices[field][0];
+      else input.value = current;
+      if (links[field]?.size === 0) node("small", "Add a " + references[field].toLowerCase() + " record first.", caption);
+      continue;
+    }
+    input.type = field.endsWith("Time") ? "datetime-local" : field.endsWith("Date") ? "date" :
+      field === "Email" ? "email" : field === "Phone" ? "tel" :
+      ["Capacity", "Amount", "Salary"].includes(field) ? "number" : "text";
+    if (input.type === "number") {
+      input.step = field === "Capacity" ? "1" : "0.01";
+      input.min = input.step;
+    }
+    if (input.type === "datetime-local") input.step = "1";
+    input.value = input.type === "datetime-local" ? current.replace(" ", "T") : current;
+  }
+  $("editor").showModal();
+}
+
+function openDelete(type, id) {
+  activeDelete = { type, id };
+  $("delete-description").textContent = "Delete " + type.toLowerCase() + " #" + id + "?";
+  errorMessage("delete-error");
+  $("delete-dialog").showModal();
+}
+
+async function changeRecord(dialog, button, errorId, action, message) {
+  button.disabled = true;
+  errorMessage(errorId);
+  try {
+    await action();
+    dialog.close();
+    clearTimeout(noticeTimer);
+    $("notice").textContent = message;
+    noticeTimer = setTimeout(() => { $("notice").textContent = ""; }, 3500);
+    await render();
+  } catch (error) {
+    errorMessage(errorId, error.message);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+$("record-form").onsubmit = event => {
+  event.preventDefault();
+  const { type, id } = activeEdit;
+  const body = Object.fromEntries(new FormData(event.currentTarget));
+  changeRecord($("editor"), $("save"), "form-error", () =>
+    api("/api/" + type + (id ? "/" + id : ""), id ? "PUT" : "POST", body), id ? "Record updated." : "Record added.");
+};
+$("delete-confirm").onclick = () => {
+  const {type, id} = activeDelete;
+  changeRecord($("delete-dialog"), $("delete-confirm"), "delete-error", () =>
+    api("/api/" + type + "/" + id, "DELETE"), "Record deleted.");
+};
+
+function setMenu(open) {
+  $("sidebar").classList.toggle("open", open);
+  $("menu").setAttribute("aria-expanded", String(open));
+}
+$("menu").onclick = () => setMenu(!$("sidebar").classList.contains("open"));
+window.addEventListener("hashchange", () => { setMenu(false); render(true); $("title").focus(); });
+for (const [group, items] of groups) {
+  node("div", group, $("nav"), "nav-label");
+  for (const [type, title, icon] of items) {
+    const link = node("a", null, $("nav"), "nav-link");
+    link.href = "#" + type;
+    link.addEventListener("click", () => setMenu(false));
+    node("span", icon, link, "nav-icon").setAttribute("aria-hidden", "true");
+    node("span", title, link);
+  }
+}
+for (const button of document.querySelectorAll("[data-close]")) {
+  button.onclick = () => $(button.dataset.close).close();
+}
+for (const button of document.querySelectorAll("[data-chat]")) {
+  button.onclick = () => { $("chat").showModal(); $("question").focus(); };
+}
+for (const button of document.querySelectorAll(".prompts button")) {
+  button.onclick = () => { $("question").value = button.textContent; $("question").focus(); };
+}
+$("chat-form").onsubmit = async event => {
+  event.preventDefault();
+  const content = $("question").value.trim();
+  if (!content || $("send").disabled) return;
+  errorMessage("chat-error");
+  $("send").disabled = true;
+  $("question").readOnly = true;
+  for (const button of document.querySelectorAll(".prompts button")) button.disabled = true;
+  const user = { role: "user", content };
+  const message = node("p", content, $("messages"), "bubble user");
+  const loading = node("p", "Assistant is thinking…", $("messages"), "bubble assistant");
+  loading.scrollIntoView({ block: "nearest" });
+  try {
+    const { reply } = await api("/api/chat", "POST", { messages: [...history.slice(-8), user] });
+    history.push(user, { role: "assistant", content: reply });
+    loading.textContent = reply;
+    $("question").value = "";
+    $("messages").scrollTop = $("messages").scrollHeight;
+  } catch (error) {
+    message.remove();
+    loading.remove();
+    errorMessage("chat-error", error.message);
+  } finally {
+    $("send").disabled = false;
+    $("question").readOnly = false;
+    for (const button of document.querySelectorAll(".prompts button")) button.disabled = false;
+    if ($("chat").open) $("question").focus();
+  }
+};
+render(true);

@@ -1,0 +1,28 @@
+# AeroDesk
+
+AeroDesk is a Flask airline operations app with a Neon Postgres database and an OpenRouter assistant. The overview summarizes the network and flight schedule. Operators can search, add, edit, and delete records across nine operational tables.
+
+## Run locally
+
+In PowerShell from the project folder:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python -m pip install -r requirements.txt
+Copy-Item .env.example .env
+.\.venv\Scripts\python app.py
+```
+
+Copy the environment template only if you do not have a local `.env`. Set `DATABASE_URL` to the pooled connection string from the Neon Connect dialog. Open [localhost:5000](http://127.0.0.1:5000).
+
+For a **new, empty** Neon database, apply `postgres.sql` first through the Neon SQL Editor. Optionally apply `demo.sql` once to load made-up example records. The original SQL Server script and project report are kept for reference. Existing SQL Server data requires a separate export and import.
+
+## Flight assistant
+
+Set `OPENROUTER_API_KEY` in your local `.env` and restart Flask. The default model is `openrouter/free`. Set `OPENROUTER_MODEL` to choose a specific model available to your account. The assistant explains the app and airline terminology. It receives the chat conversation and has no database access. [OpenRouter API documentation](https://openrouter.ai/docs/api/reference/overview)
+
+## Operator access
+
+The development server binds to localhost. For a hosted instance, set a strong `AIRLINE_ADMIN_PASSWORD`, serve the app over HTTPS, and sign in as `operator`. Keep `.env` private. The database contains passenger and employee fields, and the assistant uses your OpenRouter account.
+
+Hero photo by Hieu. [Unsplash](https://unsplash.com/photos/airplane-wing-with-sunrise-over-clouds-vaoKLg5kcR8)

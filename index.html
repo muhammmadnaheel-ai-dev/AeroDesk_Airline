@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AeroDesk | Airline operations</title>
+  <link rel="stylesheet" href="/static/app.css">
+  <script defer src="/static/app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <div class="layout">
+    <aside class="sidebar" id="sidebar">
+      <a class="brand" href="#overview"><span class="brand-mark" aria-hidden="true">✈</span><span>AeroDesk<small>Airline operations</small></span></a>
+      <nav id="nav" aria-label="Workspace"></nav>
+      <button class="sidebar-help" data-chat>Flight assistant <span aria-hidden="true">↗</span></button>
+    </aside>
+    <div class="workspace">
+      <header class="topbar">
+        <button id="menu" class="quiet menu" type="button" aria-controls="sidebar" aria-expanded="false">☰ <span class="sr">Menu</span></button>
+        <span>Operations <span class="crumb">/</span> <strong id="breadcrumb">Overview</strong></span>
+        <button class="quiet top-help" data-chat><span aria-hidden="true">✧</span> Assistant</button>
+      </header>
+      <main id="main">
+        <div class="page-head">
+          <div><h1 id="title" tabindex="-1">Operations overview</h1><p id="description">Monitor your network and manage daily airline operations.</p></div>
+          <button id="add" class="primary" hidden>+ Add record</button>
+        </div>
+        <div id="overview">
+          <section class="hero" aria-labelledby="hero-title">
+            <div>
+              <p class="eyebrow"><span></span> Flight operations</p>
+              <h2 id="hero-title">Your network<br>at a glance.</h2>
+              <a class="hero-link" href="#Flight">Explore flights <span aria-hidden="true">→</span></a>
+            </div>
+          </section>
+          <div class="stats" id="stats" aria-label="Network totals"></div>
+          <section class="panel" aria-labelledby="schedule-title">
+            <div class="panel-head"><div><h2 id="schedule-title">Flight schedule</h2><p>Upcoming departures and recent flights</p></div><a class="quiet" href="#Flight">View all flights →</a></div>
+            <div id="schedule" class="table-wrap"></div>
+          </section>
+        </div>
+        <section id="records" class="panel" hidden aria-label="Records">
+          <div class="panel-head record-head">
+            <label class="search"><span aria-hidden="true">⌕</span><span class="sr">Search records</span><input id="search" type="search" placeholder="Search records"></label>
+            <span id="record-count"></span>
+          </div>
+          <div id="grid" class="table-wrap"></div>
+          <div id="pagination" class="pagination" hidden>
+            <button id="previous" class="quiet" type="button">Previous</button><span id="page"></span><button id="next" class="quiet" type="button">Next</button>
+          </div>
+        </section>
+        <p id="notice" class="sr" role="status"></p>
+      </main>
+    </div>
+  </div>
+  <dialog id="editor" aria-labelledby="editor-title">
+    <form id="record-form">
+      <div class="dialog-head"><h2 id="editor-title"></h2><button class="quiet" type="button" data-close="editor" aria-label="Close form">✕</button></div>
+      <div id="fields" class="fields"></div>
+      <p id="form-error" class="error" role="alert" hidden></p>
+      <div class="dialog-footer"><button class="quiet" type="button" data-close="editor">Cancel</button><button id="save" class="primary" type="submit">Save record</button></div>
+    </form>
+  </dialog>
+  <dialog id="delete-dialog" aria-labelledby="delete-title">
+    <div class="dialog-head"><h2 id="delete-title">Delete record?</h2><button class="quiet" type="button" data-close="delete-dialog" aria-label="Close confirmation">✕</button></div>
+    <p id="delete-description" class="dialog-copy"></p>
+    <p id="delete-error" class="error" role="alert" hidden></p>
+    <div class="dialog-footer"><button class="quiet" type="button" data-close="delete-dialog" autofocus>Cancel</button><button class="danger" id="delete-confirm" type="button">Delete record</button></div>
+  </dialog>
+  <button class="chat-launch primary" data-chat aria-haspopup="dialog"><span aria-hidden="true">✧</span> Ask assistant</button>
+  <dialog id="chat" aria-labelledby="chat-title">
+    <div class="dialog-head"><div><h2 id="chat-title">Flight assistant</h2><p>Help with AeroDesk and airline terms</p></div><button class="quiet" type="button" data-close="chat" aria-label="Close assistant">✕</button></div>
+    <div id="messages" role="log" aria-label="Conversation">
+      <p class="bubble assistant">Hi! I can help you navigate AeroDesk. What would you like to do?</p>
+    </div>
+    <div class="prompts"><button class="quiet" type="button">How do I add a booking?</button><button class="quiet" type="button">Where are flight statuses?</button></div>
+    <form id="chat-form">
+      <p id="chat-error" class="error" role="alert" hidden></p>
+      <div class="chat-input"><input id="question" maxlength="1000" autocomplete="off" placeholder="Type a question…" aria-label="Your question" required><button class="primary" id="send" type="submit">Send</button></div>
+      <p class="privacy">Messages go to OpenRouter. Keep passenger details out of chat.</p>
+    </form>
+  </dialog>
+</body>
+</html>
