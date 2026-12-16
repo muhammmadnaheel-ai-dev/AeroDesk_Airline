@@ -1,6 +1,10 @@
 # AeroDesk
 
-AeroDesk is a Flask airline operations app with a Neon Postgres database and an OpenRouter assistant. The overview summarizes the network and flight schedule. Operators can search, add, edit, and delete records across nine operational tables.
+AeroDesk is a university database project built as a Flask airline operations app with a Neon Postgres database and an OpenRouter assistant. The overview summarizes the network and flight schedule. Operators can search, add, edit, and delete records across nine operational tables.
+
+## Database design
+
+The project models airline operations with foreign keys between flights, aircraft, airports, bookings, tickets, and payments. A shared Person table stores the fields common to employees and passengers. The PostgreSQL schema includes integrity checks and views for both person roles. See [design notes and the ER diagram](REPORT.md).
 
 ## Run locally
 
