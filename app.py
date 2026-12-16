@@ -42,17 +42,25 @@ QUICK_ANSWERS = {
 }
 
 
-@app.before_request
-def require_operator():
+def operator_signed_in():
     password = os.getenv("AIRLINE_ADMIN_PASSWORD")
     if not password and not os.getenv("VERCEL") and request.remote_addr in {"127.0.0.1", "::1"}:
-        return
+        return True
     auth = request.authorization
-    if password and auth and auth.username == "operator" and hmac.compare_digest(
+    return bool(password and auth and auth.username == "operator" and hmac.compare_digest(
         (auth.password or "").encode(), password.encode()
-    ):
-        return
-    return "Operator sign-in required", 401, {"WWW-Authenticate": 'Basic realm="AeroDesk"'}
+    ))
+
+
+def operator_required():
+    return jsonify(error="Use Operator sign-in to manage records or ask OpenRouter questions."), 403
+
+
+@app.after_request
+def prevent_authenticated_caching(response):
+    if request.path.startswith("/api/") or "operator" in request.args:
+        response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 @app.errorhandler(psycopg.IntegrityError)
@@ -100,6 +108,8 @@ def update(cur, table, data, key, rid):
 
 @app.get("/")
 def home():
+    if request.args.get("operator") == "1" and not operator_signed_in():
+        return "Operator sign-in required", 401, {"WWW-Authenticate": 'Basic realm="AeroDesk"'}
     return send_from_directory(HERE, "index.html")
 
 
@@ -134,6 +144,8 @@ def overview():
 @app.route("/api/<table>", methods=["GET", "POST"])
 @app.route("/api/<table>/<int:rid>", methods=["PUT", "DELETE"])
 def crud(table, rid=None):
+    if not operator_signed_in():
+        return operator_required()
     if table not in TABLES:
         return jsonify(error="Unknown table."), 404
     cols = TABLES[table]
@@ -229,6 +241,9 @@ def chat():
             return jsonify(reply=result["error"])
         result["reply"] = "Here is the latest weather and three-day forecast for " + result["weather"]["location"] + "."
         return jsonify(result)
+
+    if not operator_signed_in():
+        return operator_required()
 
     key = os.getenv("OPENROUTER_API_KEY")
     if not key:

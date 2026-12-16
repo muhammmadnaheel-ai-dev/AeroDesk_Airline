@@ -27,7 +27,7 @@ Set `OPENROUTER_API_KEY` in your local `.env` and restart Flask. The default mod
 
 ## Operator access
 
-The development server binds to localhost. For a hosted instance, set a strong `AIRLINE_ADMIN_PASSWORD`, serve the app over HTTPS, and sign in as `operator`. Keep `.env` private. The database contains passenger and employee fields, and the assistant uses your OpenRouter account.
+The development server binds to localhost. For a hosted instance, set a strong `AIRLINE_ADMIN_PASSWORD` and serve the app over HTTPS. The overview, weather and suggested answers are public. Choose **Operator sign-in** and sign in as `operator` to manage records and send OpenRouter questions. Keep `.env` private. The database contains passenger and employee fields, and the assistant uses your OpenRouter account.
 
 Hero photo by Hieu. [Unsplash](https://unsplash.com/photos/airplane-wing-with-sunrise-over-clouds-vaoKLg5kcR8)
 

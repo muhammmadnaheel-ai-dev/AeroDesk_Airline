@@ -19,7 +19,7 @@
       <header class="topbar">
         <button id="menu" class="quiet menu" type="button" aria-controls="sidebar" aria-expanded="false">☰ <span class="sr">Menu</span></button>
         <span>Operations <span class="crumb">/</span> <strong id="breadcrumb">Overview</strong></span>
-        <button class="quiet top-help" data-chat><span aria-hidden="true">✧</span> Assistant</button>
+        <a class="quiet top-help" href="/?operator=1">Operator sign-in</a>
       </header>
       <main id="main">
         <div class="page-head">
@@ -89,7 +89,7 @@
     <form id="chat-form">
       <p id="chat-error" class="error" role="alert" hidden></p>
       <div class="chat-input"><input id="question" maxlength="1000" autocomplete="off" placeholder="Type a question…" aria-label="Your question" required><button class="primary" id="send" type="submit">Send</button></div>
-      <p class="privacy">Messages go to OpenRouter. Keep passenger details out of chat.</p>
+      <p class="privacy">Weather and quick answers are public. Operator sign-in enables OpenRouter chat.</p>
     </form>
   </dialog>
 </body>
