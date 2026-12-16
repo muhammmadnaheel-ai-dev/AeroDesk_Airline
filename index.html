@@ -35,6 +35,17 @@
             </div>
           </section>
           <div class="stats" id="stats" aria-label="Network totals"></div>
+          <section class="panel weather-panel" aria-labelledby="weather-title">
+            <div class="panel-head weather-head">
+              <div><h2 id="weather-title">Weather</h2><p>Search a city for current conditions and a three-day forecast.</p></div>
+              <form id="weather-form" class="weather-form">
+                <label class="sr" for="weather-city">City</label>
+                <input id="weather-city" placeholder="City, e.g. Peshawar" maxlength="80" required>
+                <button id="weather-submit" class="primary" type="submit">Look up</button>
+              </form>
+            </div>
+            <div id="weather-results" role="status"></div>
+          </section>
           <section class="panel" aria-labelledby="schedule-title">
             <div class="panel-head"><div><h2 id="schedule-title">Flight schedule</h2><p>Upcoming departures and recent flights</p></div><a class="quiet" href="#Flight">View all flights →</a></div>
             <div id="schedule" class="table-wrap"></div>
@@ -74,7 +85,7 @@
     <div id="messages" role="log" aria-label="Conversation">
       <p class="bubble assistant">Hi! I can help you navigate AeroDesk. What would you like to do?</p>
     </div>
-    <div class="prompts"><button class="quiet" type="button">How do I add a booking?</button><button class="quiet" type="button">Where are flight statuses?</button></div>
+    <div class="prompts"><button class="quiet" type="button">How do I add a booking?</button><button class="quiet" type="button">Where are flight statuses?</button><button class="quiet" type="button">Weather in Peshawar</button></div>
     <form id="chat-form">
       <p id="chat-error" class="error" role="alert" hidden></p>
       <div class="chat-input"><input id="question" maxlength="1000" autocomplete="off" placeholder="Type a question…" aria-label="Your question" required><button class="primary" id="send" type="submit">Send</button></div>

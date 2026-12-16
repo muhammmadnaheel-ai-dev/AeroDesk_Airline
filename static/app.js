@@ -31,6 +31,54 @@ const timeFormat = new Intl.DateTimeFormat("en", { hour: "2-digit", minute: "2-d
 let schema, viewVersion = 0, page = 0, visibleRows = [];
 let activeEdit, activeDelete, noticeTimer;
 const history = [];
+const weekday = new Intl.DateTimeFormat("en", { weekday: "short", day: "numeric" });
+
+function weatherCard(weather, parent) {
+  const card = node("section", null, parent, "weather-card");
+  node("h3", weather.location, card, "weather-place");
+  node("p", weather.local_time.replace("T", " ") + " · " + weather.timezone, card, "weather-time");
+  const current = node("p", null, card, "weather-now");
+  node("strong", weatherValue(weather.temperature, "°C"), current);
+  node("span", weather.condition, current);
+  const metrics = node("div", null, card, "weather-metrics");
+  for (const [label, value, unit] of [
+    ["Feels like", weather.feels_like, "°C"], ["Humidity", weather.humidity, "%"], ["Wind", weather.wind, " km/h"]
+  ]) {
+    const metric = node("p", label, metrics, "weather-metric");
+    node("strong", weatherValue(value, unit), metric);
+  }
+  const forecast = node("div", null, card, "weather-days");
+  for (const day of weather.days) {
+    const item = node("div", null, forecast, "weather-day");
+    node("strong", weekday.format(new Date(day.date + "T00:00:00")), item);
+    node("p", day.condition, item);
+    node("p", weatherValue(day.low, "°") + " / " + weatherValue(day.high, "°"), item);
+    node("p", "Precip. " + weatherValue(day.precipitation, "%"), item);
+  }
+  const source = node("p", "Forecast data by ", card, "weather-source");
+  node("a", "Open-Meteo", source).href = "https://open-meteo.com/";
+}
+
+function weatherValue(value, unit) {
+  return Number.isFinite(value) ? Math.round(value) + unit : "—";
+}
+
+$("weather-form").onsubmit = async event => {
+  event.preventDefault();
+  const city = $("weather-city").value.trim();
+  if (!city || $("weather-submit").disabled) return;
+  $("weather-submit").disabled = true;
+  statusMessage($("weather-results"), "Loading forecast…");
+  try {
+    const { weather } = await api("/api/weather?city=" + encodeURIComponent(city));
+    $("weather-results").replaceChildren();
+    weatherCard(weather, $("weather-results"));
+  } catch (error) {
+    statusMessage($("weather-results"), error.message);
+  } finally {
+    $("weather-submit").disabled = false;
+  }
+};
 
 function node(tag, text, parent, className) {
   const item = document.createElement(tag);
@@ -333,9 +381,10 @@ $("chat-form").onsubmit = async event => {
   const loading = node("p", "Assistant is thinking…", $("messages"), "bubble assistant");
   loading.scrollIntoView({ block: "nearest" });
   try {
-    const { reply } = await api("/api/chat", "POST", { messages: [...history.slice(-8), user] });
+    const { reply, weather } = await api("/api/chat", "POST", { messages: [...history.slice(-8), user] });
     history.push(user, { role: "assistant", content: reply });
     loading.textContent = reply;
+    if (weather) weatherCard(weather, $("messages"));
     $("question").value = "";
     $("messages").scrollTop = $("messages").scrollHeight;
   } catch (error) {

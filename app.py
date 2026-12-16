@@ -9,6 +9,8 @@ import psycopg
 from dotenv import load_dotenv
 from flask import Flask, jsonify, request, send_from_directory
 
+from weather import city_from_question, get_forecast
+
 HERE = Path(__file__).resolve().parent
 load_dotenv(HERE / ".env")
 app = Flask(__name__)
@@ -28,6 +30,16 @@ TABLES = {
 TABLES = {table: columns.split() for table, columns in TABLES.items()}
 SUBTYPES = {"Passenger", "Employee"}
 PERSON = {"FullName", "Email", "Phone"}
+QUICK_ANSWERS = {
+    "where are flight statuses": (
+        "Open Flights in the sidebar and look for the Flight Status column. "
+        "You can search for a flight or check the overview's Flight schedule for recent and upcoming flights."
+    ),
+    "how do i add a booking": (
+        "Open Bookings in the sidebar and select Add booking. Choose the passenger and flight, "
+        "set the booking status, then select Save record. Add the passenger or flight first if it is missing."
+    ),
+}
 
 
 @app.before_request
@@ -168,6 +180,24 @@ def crud(table, rid=None):
         return jsonify(ok=True, id=rid)
 
 
+def lookup_weather(city):
+    if not 2 <= len(city) <= 80:
+        return {"error": "Enter a city name, such as Peshawar, Pakistan."}, 400
+    try:
+        forecast = get_forecast(city)
+    except (URLError, TimeoutError, ValueError, KeyError, TypeError):
+        return {"error": "Weather data is temporarily unavailable. Try again shortly."}, 502
+    if not forecast:
+        return {"error": "City not found. Try the city and country, such as Peshawar, Pakistan."}, 404
+    return {"weather": forecast}, 200
+
+
+@app.get("/api/weather")
+def weather():
+    result, code = lookup_weather(request.args.get("city", "").strip())
+    return jsonify(result), code
+
+
 @app.post("/api/chat")
 def chat():
     body = request.get_json(silent=True)
@@ -182,6 +212,24 @@ def chat():
             return jsonify(error="Keep your question under 1,000 characters."), 400
         history.append({"role": role, "content": content.strip()})
 
+    question = " ".join(history[-1]["content"].casefold().split()).rstrip("?! .")
+    if question in QUICK_ANSWERS:
+        return jsonify(reply=QUICK_ANSWERS[question])
+
+    city = city_from_question(history[-1]["content"])
+    if city is None and len(history) >= 3 and city_from_question(history[-3]["content"]) == "":
+        candidate = history[-1]["content"].rstrip(" .")
+        if all(part.replace("-", "").replace("'", "").isalpha() for part in candidate.replace(",", " ").split()):
+            city = candidate
+    if city == "":
+        return jsonify(reply="Which city? Ask me for weather in Peshawar, Pakistan, for example.")
+    if city is not None:
+        result, code = lookup_weather(city)
+        if code != 200:
+            return jsonify(reply=result["error"])
+        result["reply"] = "Here is the latest weather and three-day forecast for " + result["weather"]["location"] + "."
+        return jsonify(result)
+
     key = os.getenv("OPENROUTER_API_KEY")
     if not key:
         return jsonify(error="Chat is unavailable until the OpenRouter API key is configured."), 503
@@ -191,18 +239,23 @@ def chat():
         "flight schedule, and record management for airlines, airports, aircraft, flights, passengers, "
         "employees, bookings, tickets and payments. Explain common airline terms. You have no database "
         "access and cannot make changes. Never invent live flight details or request personal data. "
-        "Use concise plain text and direct users to the relevant screen."
+        "For weather, suggest searching by city in the Weather panel. For live flight status, direct users to their airline or airport. Use concise plain text."
     )
     payload = {
         "model": os.getenv("OPENROUTER_MODEL") or "openrouter/free",
         "messages": [{"role": "system", "content": instructions}, *history],
-        "max_tokens": 350,
+        "max_tokens": 1200,
     }
+    if payload["model"] == "openrouter/free":
+        payload["reasoning"] = {"effort": "low"}
     upstream = Request("https://openrouter.ai/api/v1/chat/completions", json.dumps(payload).encode(),
                        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
     try:
         with urlopen(upstream, timeout=20) as result:
-            reply = json.load(result)["choices"][0]["message"]["content"]
+            choice = json.load(result)["choices"][0]
+            reply = choice["message"]["content"]
+        if not reply and choice.get("finish_reason") == "length":
+            return jsonify(error="The model ran out of room for a reply. Please try again."), 502
         if not isinstance(reply, str) or not reply.strip():
             raise ValueError("Empty reply")
     except (URLError, TimeoutError, ValueError, KeyError, IndexError, TypeError):

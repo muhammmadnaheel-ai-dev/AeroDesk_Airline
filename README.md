@@ -26,3 +26,7 @@ Set `OPENROUTER_API_KEY` in your local `.env` and restart Flask. The default mod
 The development server binds to localhost. For a hosted instance, set a strong `AIRLINE_ADMIN_PASSWORD`, serve the app over HTTPS, and sign in as `operator`. Keep `.env` private. The database contains passenger and employee fields, and the assistant uses your OpenRouter account.
 
 Hero photo by Hieu. [Unsplash](https://unsplash.com/photos/airplane-wing-with-sunrise-over-clouds-vaoKLg5kcR8)
+
+## Weather
+
+Search for a city from the overview or ask the flight assistant, for example, “Weather in Peshawar, Pakistan.” The city lookup shows current modeled conditions and a three-day forecast in local time. It uses Open-Meteo directly and does not require an OpenRouter key. The default Open-Meteo endpoint is for non-commercial use. [Open-Meteo terms](https://open-meteo.com/en/terms)
