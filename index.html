@@ -19,7 +19,12 @@
       <header class="topbar">
         <button id="menu" class="quiet menu" type="button" aria-controls="sidebar" aria-expanded="false">☰ <span class="sr">Menu</span></button>
         <span>Operations <span class="crumb">/</span> <strong id="breadcrumb">Overview</strong></span>
-        <a id="operator-link" class="quiet top-help" href="/?operator=1">Operator sign-in</a>
+                <div class="account-actions">
+          <span id="account-name" hidden></span>
+          <button id="admin-link" class="quiet" type="button" hidden>Admin panel</button>
+          <button id="operator-link" class="quiet" type="button">Sign in</button>
+          <button id="logout" class="quiet" type="button" hidden>Sign out</button>
+        </div>
       </header>
       <main id="main">
         <div class="page-head">
@@ -81,12 +86,13 @@
       <div class="dialog-head"><div><h2 id="guest-booking-title">Book a flight</h2><p>Request a pending university demo reservation.</p></div><button class="quiet" type="button" data-close="guest-booking" aria-label="Close booking form">✕</button></div>
       <div id="guest-fields" class="fields">
         <label class="guest-wide">Flight<select id="guest-flight" name="flight" required></select></label>
-        <label>Email<input type="email" name="email" maxlength="100" required autocomplete="email"></label>
-        <label>Existing access code (optional)<input name="accessCode" type="password" maxlength="80" autocomplete="off"></label>
-        <label>Full name<input name="name" maxlength="100" autocomplete="name"></label>
-        <label>Phone<input name="phone" maxlength="20" type="tel" autocomplete="tel"></label>
-        <label>Demo passport number<input name="passport" maxlength="20" autocomplete="off"></label>
-        <p class="guest-wide guest-hint">For a first booking, supply fictional passenger details. For later bookings enter your email and private access code. No payment is collected.</p>
+        <label data-guest-detail>Email<input type="email" name="email" maxlength="100" required autocomplete="email"></label>
+        <label data-guest-detail>Existing access code (optional)<input name="accessCode" type="password" maxlength="80" autocomplete="off"></label>
+        <label data-guest-detail>Full name<input name="name" maxlength="100" autocomplete="name"></label>
+        <label data-guest-detail>Phone<input name="phone" maxlength="20" type="tel" autocomplete="tel"></label>
+        <label data-guest-detail>Demo passport number<input name="passport" maxlength="20" autocomplete="off"></label>
+        <p id="signed-booking" class="guest-wide guest-hint" hidden></p>
+        <p class="guest-wide guest-hint" data-guest-detail>For a first booking, supply fictional passenger details. For later bookings enter your email and private access code. No payment is collected.</p>
       </div>
       <div id="guest-result" class="guest-result" role="status" hidden></div>
       <p id="guest-error" class="error" role="alert" hidden></p>
@@ -104,6 +110,40 @@
       <div class="dialog-footer"><button id="find-bookings" class="primary" type="submit">View my bookings</button></div>
     </form>
     <div id="my-bookings-results" aria-live="polite"></div>
+  </dialog>
+  <dialog id="auth-dialog" aria-labelledby="auth-title">
+    <div class="dialog-head"><div><h2 id="auth-title">Welcome to AeroDesk</h2><p>Sign in to your passenger or administrator account.</p></div><button class="quiet" type="button" data-close="auth-dialog" aria-label="Close sign in">✕</button></div>
+    <div class="auth-tabs" role="group" aria-label="Account access">
+      <button id="auth-login-tab" class="primary" type="button" aria-pressed="true">Sign in</button>
+      <button id="auth-register-tab" class="quiet" type="button" aria-pressed="false">Create account</button>
+    </div>
+    <form id="login-form">
+      <div class="fields"><label>Email<input name="email" type="email" autocomplete="email" maxlength="100" required></label><label>Password<input name="password" type="password" autocomplete="current-password" maxlength="128" required></label></div>
+      <p id="login-error" class="error" role="alert" hidden></p>
+      <div class="dialog-footer"><button id="login-submit" class="primary" type="submit">Sign in</button></div>
+    </form>
+    <form id="register-form" hidden>
+      <div class="fields">
+        <label>Email<input type="email" name="email" autocomplete="email" maxlength="100" required></label>
+        <label>Password<input type="password" name="password" autocomplete="new-password" minlength="8" maxlength="128" required></label>
+        <label>Full name<input name="name" autocomplete="name" maxlength="100"></label>
+        <label>Phone<input name="phone" type="tel" autocomplete="tel" maxlength="20"></label>
+        <label>Demo passport number<input name="passport" maxlength="20" autocomplete="off"></label>
+        <label>Previous guest code (optional)<input name="accessCode" type="password" maxlength="80" autocomplete="off"></label>
+        <p class="guest-wide guest-hint">Use fictional travel details for this university demo. Previous guest passengers can provide their private booking access code to retain their reservations.</p>
+      </div>
+      <p id="register-error" class="error" role="alert" hidden></p>
+      <div class="dialog-footer"><button id="register-submit" class="primary" type="submit">Create passenger account</button></div>
+    </form>
+  </dialog>
+  <dialog id="admin-panel" aria-labelledby="admin-title">
+    <div class="dialog-head"><div><h2 id="admin-title">Administration</h2><p>Account records, sign-in history and operations.</p></div><button class="quiet" type="button" data-close="admin-panel" aria-label="Close admin panel">✕</button></div>
+    <div id="admin-content">
+      <div id="admin-stats" class="stats"></div>
+      <div class="admin-links"><a class="quiet" href="#Booking">Manage bookings</a><a class="quiet" href="#Passenger">Manage passengers</a><a class="quiet" href="#Flight">Manage flights</a><a class="quiet" href="#Payment">Manage payments</a><button id="admin-refresh" class="quiet" type="button">Refresh</button></div>
+      <h3>Registered accounts</h3><p class="guest-hint">Most recent 100 accounts</p><div id="admin-accounts" class="table-wrap"></div>
+      <h3>Sign-in activity</h3><p class="guest-hint">Most recent 100 attempts (UTC)</p><div id="admin-events" class="table-wrap"></div>
+    </div>
   </dialog>
   <dialog id="editor" aria-labelledby="editor-title">
     <form id="record-form">
@@ -129,7 +169,7 @@
     <form id="chat-form">
       <p id="chat-error" class="error" role="alert" hidden></p>
       <div class="chat-input"><input id="question" maxlength="1000" autocomplete="off" placeholder="Type a question…" aria-label="Your question" required><button class="primary" id="send" type="submit">Send</button></div>
-      <p class="privacy">Weather and quick answers are public. Operator sign-in enables OpenRouter chat.</p>
+      <p class="privacy">Weather and quick answers are public. Admin sign-in enables OpenRouter chat.</p>
     </form>
   </dialog>
 </body>

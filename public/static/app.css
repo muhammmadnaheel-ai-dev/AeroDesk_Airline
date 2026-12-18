@@ -147,3 +147,14 @@ dialog::backdrop{background:#102e4185}
 .trip-details strong{display:block;font-size:13px;margin-top:4px}
 @media(max-width:680px){.flight-search-form{grid-template-columns:1fr 1fr}.flight-option{align-items:start}.flight-results{padding-inline:12px}.page-actions{width:100%;justify-content:flex-start}.page-head{flex-wrap:wrap}}
 @media(max-width:390px){.flight-option{grid-template-columns:1fr}.trip-details{grid-template-columns:1fr}}
+
+.account-actions{margin-left:auto;display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap;justify-content:flex-end}
+#account-name{font-size:12px;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.auth-tabs{display:flex;gap:8px;padding:14px 19px 0}
+.auth-tabs button{flex:1}
+#admin-panel{width:min(1000px,calc(100% - 28px))}
+#admin-content{padding:0 19px 20px}
+#admin-content h3{font-size:16px;margin:17px 0 4px}
+#admin-content .table-wrap{border:1px solid var(--border);border-radius:8px;margin-top:8px}
+.admin-links{display:flex;gap:6px;flex-wrap:wrap}
+@media(max-width:760px){.account-actions{gap:5px}.account-actions button{padding:7px 8px;font-size:11px}#account-name{display:none}.topbar{flex-wrap:wrap;gap:8px;padding-block:8px}}

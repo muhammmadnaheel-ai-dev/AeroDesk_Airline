@@ -29,7 +29,7 @@ const pageSize = 10;
 const dateFormat = new Intl.DateTimeFormat("en", { day: "numeric", month: "short", year: "numeric" });
 const timeFormat = new Intl.DateTimeFormat("en", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 let schema, viewVersion = 0, page = 0, visibleRows = [];
-let activeEdit, activeDelete, noticeTimer, isOperator = false;
+let activeEdit, activeDelete, noticeTimer, isOperator = false, currentAccount = null;
 const publicTables = new Set(["Airline", "Airport", "Aircraft", "Flight"]);
 const history = [];
 const weekday = new Intl.DateTimeFormat("en", { weekday: "short", day: "numeric" });
@@ -256,7 +256,7 @@ async function loadRecords(type, version) {
 async function render(reset = false) {
   const version = ++viewVersion;
   const type = location.hash.slice(1);
-  $("operator-link").href = "/?operator=1" + (location.hash || "#overview");
+
   const showRecords = type !== "overview" && Object.hasOwn(names, type);
   const section = showRecords ? type : "overview";
   for (const link of $("nav").querySelectorAll("a")) {
@@ -274,7 +274,7 @@ async function render(reset = false) {
   if (reset) { $("search").value = ""; page = 0; }
   if (!showRecords) {
     api("/api/access").then(access => {
-      if (version === viewVersion) updateOperatorLabel(access.operator);
+      if (version === viewVersion) updateOperatorLabel(access);
     }).catch(() => {});
     return loadOverview(version);
   }
@@ -285,7 +285,7 @@ async function render(reset = false) {
   try {
     const access = await api("/api/access");
     if (version !== viewVersion) return;
-    updateOperatorLabel(access.operator);
+    updateOperatorLabel(access);
   } catch (error) {
     if (version === viewVersion) statusMessage($("grid"), error.message, render);
     return;
@@ -293,8 +293,8 @@ async function render(reset = false) {
   $("add").hidden = !isOperator;
   $("record-access").hidden = isOperator;
   $("record-access").textContent = publicTables.has(type) ?
-    "Live network records. Operator sign-in enables editing." :
-    "Live summary from Neon. Operator sign-in enables individual records and editing.";
+    "Live network records. Admin sign-in enables editing." :
+    "Live summary from Neon. Admin sign-in enables individual records and editing.";
   $("description").textContent = isOperator ? "Search and manage " + names[type].toLowerCase() + " in your network." :
     "Browse " + names[type].toLowerCase() + " in your network.";
   $("add").textContent = "+ Add " + type.toLowerCase();
@@ -311,9 +311,14 @@ async function render(reset = false) {
   if (version === viewVersion) return loadRecords(type, version);
 }
 
-function updateOperatorLabel(enabled) {
-  isOperator = enabled;
-  $("operator-link").textContent = enabled ? "Operator access active" : "Operator sign-in";
+function updateOperatorLabel(access) {
+  isOperator = access.operator;
+  currentAccount = access.account;
+  $("operator-link").hidden = Boolean(currentAccount);
+  $("logout").hidden = !currentAccount;
+  $("admin-link").hidden = !isOperator;
+  $("account-name").hidden = !currentAccount;
+  $("account-name").textContent = currentAccount?.name || currentAccount?.email || "";
 }
 
 function openEditor({type, columns, links}, row) {
@@ -407,6 +412,13 @@ for (const button of document.querySelectorAll("[data-close]")) {
 }
 async function openGuestBooking(selectedFlight = "") {
   $("guest-form").reset();
+  const passenger = currentAccount?.role === "passenger";
+  for (const field of document.querySelectorAll("[data-guest-detail]")) {
+    field.hidden = passenger;
+    for (const input of field.querySelectorAll("input")) input.disabled = passenger;
+  }
+  $("signed-booking").hidden = !passenger;
+  $("signed-booking").textContent = passenger ? "Booking for " + currentAccount.name + "." : "";
   $("guest-fields").hidden = false;
   $("guest-result").hidden = true;
   $("guest-result").replaceChildren();
@@ -478,6 +490,15 @@ for (const button of document.querySelectorAll("[data-trips]")) {
   button.onclick = () => {
     clearMyBookings();
     $("my-bookings").showModal();
+    const signedPassenger = currentAccount?.role === "passenger";
+    $("my-bookings-form").hidden = signedPassenger;
+    if (signedPassenger) {
+      const version = ++bookingView;
+      statusMessage($("my-bookings-results"), "Loading your reservations…");
+      showMyBookings({}, version).catch(error => {
+        if (version === bookingView) statusMessage($("my-bookings-results"), error.message);
+      });
+    }
   };
 }
 $("my-bookings").addEventListener("close", clearMyBookings);
@@ -561,7 +582,7 @@ $("guest-form").onsubmit = async event => {
       node("p", "Save this private access code for future bookings. It is displayed once.", receipt);
       node("code", result.accessCode, receipt);
     }
-    event.currentTarget.reset();
+    $("guest-form").reset();
     render();
   } catch (error) {
     errorMessage("guest-error", error.message);
@@ -571,6 +592,95 @@ $("guest-form").onsubmit = async event => {
     $("guest-booking").oncancel = null;
   }
 };
+
+function setAuthMode(registering) {
+  $("login-form").hidden = registering;
+  $("register-form").hidden = !registering;
+  $("auth-login-tab").className = registering ? "quiet" : "primary";
+  $("auth-register-tab").className = registering ? "primary" : "quiet";
+  $("auth-login-tab").setAttribute("aria-pressed", String(!registering));
+  $("auth-register-tab").setAttribute("aria-pressed", String(registering));
+  errorMessage("login-error");
+  errorMessage("register-error");
+}
+$("auth-login-tab").onclick = () => setAuthMode(false);
+$("auth-register-tab").onclick = () => setAuthMode(true);
+$("operator-link").onclick = () => {
+  $("login-form").reset();
+  $("register-form").reset();
+  setAuthMode(false);
+  $("auth-dialog").showModal();
+};
+for (const mode of ["login", "register"]) {
+  $(mode + "-form").onsubmit = async event => {
+    event.preventDefault();
+    const button = $(mode + "-submit");
+    button.disabled = true;
+    errorMessage(mode + "-error");
+    try {
+      await api("/api/auth/" + mode, "POST", Object.fromEntries(new FormData(event.currentTarget)));
+      $(mode + "-form").reset();
+      updateOperatorLabel(await api("/api/access"));
+      $("auth-dialog").close();
+      await render();
+      if (isOperator) openAdminPanel();
+    } catch (error) {
+      errorMessage(mode + "-error", error.message);
+    } finally {
+      button.disabled = false;
+    }
+  };
+}
+$("logout").onclick = async () => {
+  try {
+    await api("/api/auth/logout", "POST", {});
+    updateOperatorLabel({operator: false, account: null});
+    clearMyBookings();
+    await render(true);
+  } catch (error) {
+    $("notice").textContent = error.message;
+  }
+};
+
+function adminDate(value) {
+  return value ? new Date(value).toISOString().replace("T", " ").slice(0, 16) + " UTC" : "—";
+}
+async function loadAdminPanel() {
+  statusMessage($("admin-accounts"), "Loading accounts…");
+  $("admin-events").replaceChildren();
+  $("admin-stats").replaceChildren();
+  try {
+    const {counts, accounts, events} = await api("/api/admin");
+    for (const [title, value] of [["Passenger accounts", counts[0]], ["Successful sign-ins", counts[1]],
+      ["Pending bookings",counts[2]], ["Total accounts", counts[3]]]) {
+      const card = node("article", null, $("admin-stats"), "stat");
+      const content = node("div", null, card);
+      node("strong", value, content);
+      node("span", title, content);
+    }
+    const users = table($("admin-accounts"), ["Email", "Name", "Role", "Registered", "Last sign-in"]);
+    for (const [email, name, role, created, last] of accounts) {
+      const row = node("tr", null, users);
+      for (const field of [email, name, role, adminDate(created), adminDate(last)]) node("td", field, row);
+    }
+    const audit = table($("admin-events"), ["Email", "Result", "Time"]);
+    for (const [email, success, date] of events) {
+      const row = node("tr", null, audit);
+      node("td", email, row);
+      statusCell(node("td", null, row), success ? "Successful" : "Failed");
+      node("td", adminDate(date), row);
+    }
+  } catch (error) {
+    statusMessage($("admin-accounts"), error.message, loadAdminPanel);
+  }
+}
+function openAdminPanel() {
+  $("admin-panel").showModal();
+  loadAdminPanel();
+}
+$("admin-link").onclick = openAdminPanel;
+$("admin-refresh").onclick = loadAdminPanel;
+for (const link of document.querySelectorAll(".admin-links a")) link.onclick = () => $("admin-panel").close();
 
 for (const button of document.querySelectorAll("[data-chat]")) {
   button.onclick = () => { $("chat").showModal(); $("question").focus(); };

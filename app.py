@@ -1,5 +1,5 @@
 import hashlib
-import hmac
+from datetime import timedelta
 import re
 import secrets
 import json
@@ -10,14 +10,22 @@ from urllib.request import Request, urlopen
 
 import psycopg
 from dotenv import load_dotenv
-from flask import Flask, jsonify, request, send_from_directory
+from flask import Flask, jsonify, request, send_from_directory, session
+from werkzeug.security import check_password_hash, generate_password_hash
 
 from weather import city_from_question, get_forecast
 
 HERE = Path(__file__).resolve().parent
 load_dotenv(HERE / ".env")
 app = Flask(__name__, static_folder=HERE / "public" / "static", static_url_path="/static")
-app.config["MAX_CONTENT_LENGTH"] = 24 * 1024
+app.config.update(
+    MAX_CONTENT_LENGTH=24 * 1024,
+    SECRET_KEY=os.getenv("SESSION_SECRET") or (None if os.getenv("VERCEL") else secrets.token_hex(32)),
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SECURE=bool(os.getenv("VERCEL")),
+    SESSION_COOKIE_SAMESITE="Lax",
+    PERMANENT_SESSION_LIFETIME=timedelta(hours=12),
+)
 
 TABLES = {
     "Airline": "AirlineID AirlineName Country",
@@ -58,18 +66,46 @@ QUICK_ANSWERS = {
 }
 
 
+def signed_in_account():
+    if not session.get("account"):
+        return None
+    with connect() as con, con.cursor() as cur:
+        row = cur.execute("""
+            SELECT a.AccountID, a.Email, a.Role, a.PassengerID, p.FullName
+            FROM Account a LEFT JOIN Person p ON p.PersonID=a.PassengerID
+            WHERE a.AccountID=%s
+        """, (session["account"],)).fetchone()
+    if not row:
+        session.clear()
+        return None
+    return dict(zip(("id", "email", "role", "passengerId", "name"), row))
+
+
 def operator_signed_in():
-    password = os.getenv("AIRLINE_ADMIN_PASSWORD")
-    if not password and not os.getenv("VERCEL") and request.remote_addr in {"127.0.0.1", "::1"}:
-        return True
-    auth = request.authorization
-    return bool(password and auth and auth.username == "operator" and hmac.compare_digest(
-        (auth.password or "").encode(), password.encode()
-    ))
+    account = signed_in_account()
+    return bool(account and account["role"] == "admin")
 
 
 def operator_required():
-    return jsonify(error="Use Operator sign-in to manage records or ask OpenRouter questions."), 403
+    return jsonify(error="Admin sign-in is required to perform this action."), 403
+
+
+def valid_email(email):
+    return isinstance(email, str) and len(email) <= 100 and bool(
+        re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email)
+    )
+
+
+def start_session(account_id):
+    session.clear()
+    session["account"] = account_id
+    session.permanent = True
+
+
+@app.before_request
+def reject_cross_site_changes():
+    if request.method not in {"GET", "HEAD", "OPTIONS"} and request.headers.get("Sec-Fetch-Site") == "cross-site":
+        return jsonify(error="Request origin is not allowed."), 403
 
 
 @app.after_request
@@ -124,9 +160,109 @@ def update(cur, table, data, key, rid):
 
 @app.get("/")
 def home():
-    if request.args.get("operator") == "1" and not operator_signed_in():
-        return "Operator sign-in required", 401, {"WWW-Authenticate": 'Basic realm="AeroDesk"'}
     return send_from_directory(HERE, "index.html")
+
+
+@app.post("/api/auth/register")
+def register():
+    if not app.secret_key:
+        return jsonify(error="Sign-in is temporarily unavailable."), 503
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return jsonify(error="Enter valid registration details."), 400
+    values = {}
+    for field, size in (("email", 100), ("name", 100), ("phone", 20), ("passport", 20), ("accessCode", 80)):
+        value = body.get(field, "")
+        if not isinstance(value, str) or len(value.strip()) > size:
+            return jsonify(error="Check your registration details."), 400
+        values[field] = value.strip()
+    email = values["email"].lower()
+    password = body.get("password")
+    if not valid_email(email) or not isinstance(password, str) or not 8 <= len(password) <= 128:
+        return jsonify(error="Enter a valid email and a password of 8 to 128 characters."), 400
+    code = values["accessCode"]
+    if not code and not all(values[field] for field in ("name", "phone", "passport")):
+        return jsonify(error="Enter your name, phone, and demo passport number."), 400
+    with connect() as con, con.cursor() as cur:
+        if cur.execute("SELECT 1 FROM Account WHERE Email=%s", (email,)).fetchone():
+            return jsonify(error="Registration could not be completed. Sign in if you already have an account."), 409
+        if code:
+            passenger_id = guest_passenger_id(cur, email, code)
+            if not passenger_id:
+                return jsonify(error="Could not verify your previous guest access code."), 403
+        else:
+            if cur.execute("SELECT 1 FROM Person WHERE lower(Email)=%s", (email,)).fetchone():
+                return jsonify(error="An existing passenger needs their previous access code or admin assistance."), 409
+            passenger_id = insert(cur, "Person", {"FullName": values["name"], "Email": email,
+                                                   "Phone": values["phone"]}, "PersonID")
+            insert(cur, "Passenger", {"PassengerID": passenger_id, "PassportNo": values["passport"]}, "PassengerID")
+        account_id = insert(cur, "Account", {"Email": email, "PasswordHash": generate_password_hash(password),
+                                               "Role": "passenger", "PassengerID": passenger_id}, "AccountID")
+        if code:
+            cur.execute("DELETE FROM PassengerAccess WHERE PassengerID=%s", (passenger_id,))
+        cur.execute("INSERT INTO SignInEvent (AccountID, Email, Successful) VALUES (%s, %s, TRUE)",
+                    (account_id, email))
+    start_session(account_id)
+    return jsonify(ok=True), 201
+
+
+@app.post("/api/auth/login")
+def login():
+    if not app.secret_key:
+        return jsonify(error="Sign-in is temporarily unavailable."), 503
+    body = request.get_json(silent=True)
+    email = body.get("email") if isinstance(body, dict) else None
+    password = body.get("password") if isinstance(body, dict) else None
+    if not isinstance(email, str) or not valid_email(email.strip()) or not isinstance(password, str) or not 1 <= len(password) <= 128:
+        return jsonify(error="Enter a valid email and password."), 400
+    email = email.strip().lower()
+    with connect() as con, con.cursor() as cur:
+        record = cur.execute("SELECT AccountID, PasswordHash FROM Account WHERE Email=%s FOR UPDATE", (email,)).fetchone()
+        failures = cur.execute("""
+            SELECT count(*) FROM SignInEvent WHERE Email=%s AND NOT Successful
+              AND OccurredAt > CURRENT_TIMESTAMP - INTERVAL '15 minutes'
+              AND OccurredAt > COALESCE((SELECT max(OccurredAt) FROM SignInEvent
+                          WHERE Email=%s AND Successful), '-infinity'::timestamptz)
+        """, (email, email)).fetchone()[0]
+        if failures >= 8:
+            return jsonify(error="Too many attempts. Try again in 15 minutes."), 429
+        successful = bool(record and check_password_hash(record[1], password))
+        cur.execute("INSERT INTO SignInEvent (AccountID, Email, Successful) VALUES (%s, %s, %s)",
+                    (record[0] if record else None, email, successful))
+        if not successful:
+            return jsonify(error="Email or password is incorrect."), 401
+    start_session(record[0])
+    return jsonify(ok=True)
+
+
+@app.post("/api/auth/logout")
+def logout():
+    session.clear()
+    return jsonify(ok=True)
+
+
+@app.get("/api/admin")
+def admin_panel():
+    if not operator_signed_in():
+        return operator_required()
+    with connect() as con, con.cursor() as cur:
+        counts = cur.execute("""
+            SELECT (SELECT count(*) FROM Account WHERE Role='passenger'),
+                   (SELECT count(*) FROM SignInEvent WHERE Successful),
+                   (SELECT count(*) FROM Booking WHERE BookingStatus='Pending'),
+                   (SELECT count(*) FROM Account)
+        """).fetchone()
+        accounts = cur.execute("""
+            SELECT a.Email, COALESCE(p.FullName, 'Administrator'), a.Role, a.CreatedAt,
+                   max(e.OccurredAt) FILTER (WHERE e.Successful)
+            FROM Account a LEFT JOIN Person p ON p.PersonID=a.PassengerID
+            LEFT JOIN SignInEvent e ON e.AccountID=a.AccountID
+            GROUP BY a.AccountID,p.FullName ORDER BY a.AccountID DESC LIMIT 100
+        """).fetchall()
+        events = cur.execute("""
+            SELECT Email, Successful, OccurredAt FROM SignInEvent ORDER BY EventID DESC LIMIT 100
+        """).fetchall()
+    return jsonify(counts=counts, accounts=accounts, events=events)
 
 
 @app.get("/api/schema")
@@ -136,7 +272,8 @@ def schema():
 
 @app.get("/api/access")
 def access():
-    return jsonify(operator=operator_signed_in())
+    account = signed_in_account()
+    return jsonify(operator=bool(account and account["role"] == "admin"), account=account)
 
 
 @app.get("/api/summary/<table>")
@@ -193,11 +330,14 @@ def guest_credentials():
 
 @app.post("/api/my-bookings")
 def my_bookings():
-    credentials = guest_credentials()
-    if not credentials:
+    account = signed_in_account()
+    passenger_id = account["passengerId"] if account and account["role"] == "passenger" else None
+    credentials = guest_credentials() if passenger_id is None else None
+    if passenger_id is None and not credentials:
         return jsonify(error="Enter your booking email and access code."), 400
     with connect() as con, con.cursor() as cur:
-        passenger_id = guest_passenger_id(cur, *credentials)
+        if passenger_id is None:
+            passenger_id = guest_passenger_id(cur, *credentials)
         if not passenger_id:
             return jsonify(error="Email or booking access code is incorrect."), 403
         rows = cur.execute("""
@@ -224,13 +364,16 @@ def my_bookings():
 
 @app.post("/api/my-bookings/<int:booking_id>/cancel")
 def cancel_my_booking(booking_id):
-    credentials = guest_credentials()
-    if not credentials:
+    account = signed_in_account()
+    passenger_id = account["passengerId"] if account and account["role"] == "passenger" else None
+    credentials = guest_credentials() if passenger_id is None else None
+    if passenger_id is None and not credentials:
         return jsonify(error="Enter your booking email and access code."), 400
     if booking_id > 2147483647:
         return jsonify(error="Booking not found."), 404
     with connect() as con, con.cursor() as cur:
-        passenger_id = guest_passenger_id(cur, *credentials)
+        if passenger_id is None:
+            passenger_id = guest_passenger_id(cur, *credentials)
         if not passenger_id:
             return jsonify(error="Email or booking access code is incorrect."), 403
         booking = cur.execute("""
@@ -264,12 +407,14 @@ def guest_booking():
         if not isinstance(value, str) or len(value.strip()) > maximum:
             return jsonify(error="Check your passenger details."), 400
         values[field] = value.strip()
+    account = signed_in_account()
+    passenger_id = account["passengerId"] if account and account["role"] == "passenger" else None
     email = values["email"].lower()
     code = values["accessCode"]
     flight = body.get("flight")
-    if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email) or not isinstance(flight, str) or not re.fullmatch(r"[1-9][0-9]{0,9}", flight) or int(flight) > 2147483647:
+    if (passenger_id is None and not valid_email(email)) or not isinstance(flight, str) or not re.fullmatch(r"[1-9][0-9]{0,9}", flight) or int(flight) > 2147483647:
         return jsonify(error="Choose a flight and enter a valid email address."), 400
-    if not code and not all(values[field] for field in ("name", "phone", "passport")):
+    if passenger_id is None and not code and not all(values[field] for field in ("name", "phone", "passport")):
         return jsonify(error="Complete your passenger details to make a first booking."), 400
 
     with connect() as con, con.cursor() as cur:
@@ -285,7 +430,9 @@ def guest_booking():
         if total >= available[0]:
             return jsonify(error="This flight is full. Choose another flight."), 409
 
-        if code:
+        if passenger_id is not None:
+            pass
+        elif code:
             passenger_id = guest_passenger_id(cur, email, code)
             if not passenger_id:
                 return jsonify(error="Email or booking access code is incorrect."), 403
@@ -308,7 +455,7 @@ def guest_booking():
             return jsonify(error="You already have an active booking for this flight."), 409
         booking_id = insert(cur, "Booking", {"PassengerID": passenger_id, "FlightID": int(flight)}, "BookingID")
     result = {"id": booking_id, "status": "Pending"}
-    if not values["accessCode"]:
+    if code and not values["accessCode"]:
         result["accessCode"] = code
     return jsonify(result), 201
 
