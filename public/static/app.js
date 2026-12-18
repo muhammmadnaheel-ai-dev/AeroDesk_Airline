@@ -668,9 +668,7 @@ $("operator-link").onclick = () => { location.href = "/login" + location.hash; }
 $("logout").onclick = async () => {
   try {
     await api("/api/auth/logout", "POST", {});
-    updateOperatorLabel({operator: false, account: null});
-    clearMyBookings();
-    await render(true);
+    location.assign("/login");
   } catch (error) {
     $("notice").textContent = error.message;
   }

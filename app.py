@@ -10,7 +10,7 @@ from urllib.request import Request, urlopen
 
 import psycopg
 from dotenv import load_dotenv
-from flask import Flask, jsonify, request, send_from_directory, session
+from flask import Flask, jsonify, redirect, request, send_from_directory, session
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from weather import city_from_question, get_forecast
@@ -110,7 +110,7 @@ def reject_cross_site_changes():
 
 @app.after_request
 def prevent_authenticated_caching(response):
-    if request.path.startswith("/api/") or "operator" in request.args:
+    if request.path.startswith("/api/") or request.path in {"/", "/dashboard", "/login", "/register"}:
         response.headers["Cache-Control"] = "private, no-store"
     return response
 
@@ -165,7 +165,19 @@ def update(cur, table, data, key, rid):
 
 @app.get("/")
 def home():
+    if not signed_in_account():
+        return redirect("/login")
     return send_from_directory(HERE, "index.html")
+
+
+@app.get("/dashboard")
+def dashboard():
+    return send_from_directory(HERE, "index.html")
+
+
+@app.get("/favicon.ico")
+def favicon():
+    return send_from_directory(HERE / "public", "favicon.ico", mimetype="image/x-icon")
 
 
 @app.post("/api/auth/register")

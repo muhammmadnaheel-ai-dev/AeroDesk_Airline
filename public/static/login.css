@@ -21,5 +21,5 @@
 .auth-form input{width:100%;min-width:0;border:1px solid #c8d9df;border-radius:9px;padding:11px;background:white;color:#172f40}
 .auth-form button{padding:13px;margin-top:3px}
 .auth-error{font-size:13px;color:#a42737;line-height:1.4}
-@media(max-width:800px){.auth-layout{grid-template-columns:1fr}.auth-visual{min-height:230px;padding:22px}.auth-visual h1{font-size:36px;margin:10px 0}.auth-visual p:not(.eyebrow){font-size:14px}.auth-back{display:none}.auth-content{padding:22px 12px 36px}.auth-home{display:none}}
+@media(max-width:800px){.auth-layout{grid-template-columns:1fr}.auth-visual{min-height:230px;padding:22px}.auth-visual h1{font-size:36px;margin:10px 0}.auth-visual p:not(.eyebrow){font-size:14px}.auth-back{display:inline-block}.auth-content{padding:22px 12px 36px}.auth-home{display:none}}
 @media(max-width:420px){.auth-box{padding:19px}.auth-fields{grid-template-columns:1fr}.auth-form input{padding:10px}}
