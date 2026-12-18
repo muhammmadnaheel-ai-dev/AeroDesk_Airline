@@ -19,12 +19,12 @@
       <header class="topbar">
         <button id="menu" class="quiet menu" type="button" aria-controls="sidebar" aria-expanded="false">☰ <span class="sr">Menu</span></button>
         <span>Operations <span class="crumb">/</span> <strong id="breadcrumb">Overview</strong></span>
-        <a class="quiet top-help" href="/?operator=1">Operator sign-in</a>
+        <a id="operator-link" class="quiet top-help" href="/?operator=1">Operator sign-in</a>
       </header>
       <main id="main">
         <div class="page-head">
           <div><h1 id="title" tabindex="-1">Operations overview</h1><p id="description">Monitor your network and manage daily airline operations.</p></div>
-          <button id="add" class="primary" hidden>+ Add record</button>
+          <div class="page-actions"><button class="primary" data-book>Book a flight</button><button id="add" class="primary" hidden>+ Add record</button></div>
         </div>
         <div id="overview">
           <section class="hero" aria-labelledby="hero-title">
@@ -56,6 +56,7 @@
             <label class="search"><span aria-hidden="true">⌕</span><span class="sr">Search records</span><input id="search" type="search" placeholder="Search records"></label>
             <span id="record-count"></span>
           </div>
+          <p id="record-access" class="record-access" hidden></p>
           <div id="grid" class="table-wrap"></div>
           <div id="pagination" class="pagination" hidden>
             <button id="previous" class="quiet" type="button">Previous</button><span id="page"></span><button id="next" class="quiet" type="button">Next</button>
@@ -65,6 +66,23 @@
       </main>
     </div>
   </div>
+  <dialog id="guest-booking" aria-labelledby="guest-booking-title">
+    <form id="guest-form">
+      <div class="dialog-head"><div><h2 id="guest-booking-title">Book a flight</h2><p>Request a pending university demo reservation.</p></div><button class="quiet" type="button" data-close="guest-booking" aria-label="Close booking form">✕</button></div>
+      <div id="guest-fields" class="fields">
+        <label class="guest-wide">Flight<select id="guest-flight" name="flight" required></select></label>
+        <label>Email<input type="email" name="email" maxlength="100" required autocomplete="email"></label>
+        <label>Existing access code (optional)<input name="accessCode" type="password" maxlength="80" autocomplete="off"></label>
+        <label>Full name<input name="name" maxlength="100" autocomplete="name"></label>
+        <label>Phone<input name="phone" maxlength="20" type="tel" autocomplete="tel"></label>
+        <label>Demo passport number<input name="passport" maxlength="20" autocomplete="off"></label>
+        <p class="guest-wide guest-hint">For a first booking, supply fictional passenger details. For later bookings enter your email and private access code. No payment is collected.</p>
+      </div>
+      <div id="guest-result" class="guest-result" role="status" hidden></div>
+      <p id="guest-error" class="error" role="alert" hidden></p>
+      <div class="dialog-footer"><button class="quiet" type="button" data-close="guest-booking">Close</button><button id="guest-submit" class="primary" type="submit">Request booking</button></div>
+    </form>
+  </dialog>
   <dialog id="editor" aria-labelledby="editor-title">
     <form id="record-form">
       <div class="dialog-head"><h2 id="editor-title"></h2><button class="quiet" type="button" data-close="editor" aria-label="Close form">✕</button></div>

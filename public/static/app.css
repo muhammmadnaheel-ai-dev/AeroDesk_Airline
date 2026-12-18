@@ -119,3 +119,10 @@ dialog::backdrop{background:#102e4185}
 .weather-days{margin-top:8px}
 #messages .weather-card{flex:none}
 @media(max-width:680px){.weather-head{flex-direction:column}.weather-form{width:100%}.weather-form input{width:100%}}
+
+.page-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.record-access{padding:0 19px 14px;color:var(--muted);font-size:13px}
+.guest-wide{grid-column:1/-1}
+.guest-hint{font-size:13px;color:var(--muted)}
+.guest-result{display:grid;gap:10px;padding:20px}
+.guest-result code{padding:10px;background:#edf4f5;border-radius:8px;overflow-wrap:anywhere;user-select:all}

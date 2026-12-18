@@ -1,4 +1,7 @@
+import hashlib
 import hmac
+import re
+import secrets
 import json
 import os
 from pathlib import Path
@@ -29,6 +32,19 @@ TABLES = {
 }
 TABLES = {table: columns.split() for table, columns in TABLES.items()}
 SUBTYPES = {"Passenger", "Employee"}
+PUBLIC_TABLES = {"Airline", "Airport", "Aircraft", "Flight"}
+PUBLIC_SUMMARIES = {
+    "Booking": (["FlightID", "BookingStatus", "Count"],
+                "SELECT FlightID, BookingStatus, count(*) FROM Booking GROUP BY FlightID, BookingStatus ORDER BY FlightID, BookingStatus"),
+    "Ticket": (["FlightID", "Count"],
+               "SELECT FlightID, count(*) FROM Ticket JOIN Booking USING (BookingID) GROUP BY FlightID ORDER BY FlightID"),
+    "Payment": (["PaymentStatus", "Count"],
+                "SELECT PaymentStatus, count(*) FROM Payment GROUP BY PaymentStatus ORDER BY PaymentStatus"),
+    "Passenger": (["PassengerCount"],
+                  "SELECT count(*) FROM Passenger"),
+    "Employee": (["AirlineID", "JobTitle", "Count"],
+                 "SELECT AirlineID, JobTitle, count(*) FROM Employee GROUP BY AirlineID, JobTitle ORDER BY AirlineID, JobTitle"),
+}
 PERSON = {"FullName", "Email", "Phone"}
 QUICK_ANSWERS = {
     "where are flight statuses": (
@@ -36,8 +52,8 @@ QUICK_ANSWERS = {
         "You can search for a flight or check the overview's Flight schedule for recent and upcoming flights."
     ),
     "how do i add a booking": (
-        "Open Bookings in the sidebar and select Add booking. Choose the passenger and flight, "
-        "set the booking status, then select Save record. Add the passenger or flight first if it is missing."
+        "Select Book a flight, choose a flight and enter your passenger details. "
+        "Submit the request and keep the access code if you receive one. Operators can manage all bookings from Bookings."
     ),
 }
 
@@ -118,6 +134,104 @@ def schema():
     return jsonify(list(TABLES.items()))
 
 
+@app.get("/api/access")
+def access():
+    return jsonify(operator=operator_signed_in())
+
+
+@app.get("/api/summary/<table>")
+def public_summary(table):
+    if table not in PUBLIC_SUMMARIES:
+        return jsonify(error="Unknown summary."), 404
+    columns, sql = PUBLIC_SUMMARIES[table]
+    with connect() as con, con.cursor() as cur:
+        rows = cur.execute(sql).fetchall()
+    return jsonify(columns=columns, rows=[[str(value) for value in row] for row in rows])
+
+
+@app.get("/api/bookable-flights")
+def bookable_flights():
+    with connect() as con, con.cursor() as cur:
+        rows = cur.execute("""
+            SELECT f.FlightID, d.City, a.City, f.DepartureTime, al.AirlineName
+            FROM Flight f JOIN Airport d ON d.AirportID=f.DepartureAirportID
+            JOIN Airport a ON a.AirportID=f.ArrivalAirportID
+            JOIN Aircraft ac USING (AircraftID) JOIN Airline al USING (AirlineID)
+            WHERE f.DepartureTime > LOCALTIMESTAMP AND f.FlightStatus IN ('Scheduled','Delayed')
+            AND (SELECT count(*) FROM Booking b WHERE b.FlightID=f.FlightID
+                 AND b.BookingStatus <> 'Cancelled') < ac.Capacity
+            ORDER BY f.DepartureTime
+        """).fetchall()
+    return jsonify([[str(value) for value in row] for row in rows])
+
+
+@app.post("/api/guest-booking")
+def guest_booking():
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return jsonify(error="Enter valid booking details."), 400
+    limits = {"name": 100, "email": 100, "phone": 20, "passport": 20, "accessCode": 80}
+    values = {}
+    for field, maximum in limits.items():
+        value = body.get(field, "")
+        if not isinstance(value, str) or len(value.strip()) > maximum:
+            return jsonify(error="Check your passenger details."), 400
+        values[field] = value.strip()
+    email = values["email"].lower()
+    code = values["accessCode"]
+    flight = body.get("flight")
+    if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email) or not isinstance(flight, str) or not re.fullmatch(r"[1-9][0-9]{0,9}", flight) or int(flight) > 2147483647:
+        return jsonify(error="Choose a flight and enter a valid email address."), 400
+    if not code and not all(values[field] for field in ("name", "phone", "passport")):
+        return jsonify(error="Complete your passenger details to make a first booking."), 400
+
+    with connect() as con, con.cursor() as cur:
+        available = cur.execute("""
+            SELECT ac.Capacity FROM Flight f JOIN Aircraft ac USING (AircraftID)
+            WHERE f.FlightID=%s AND f.DepartureTime > LOCALTIMESTAMP
+                AND f.FlightStatus IN ('Scheduled','Delayed') FOR UPDATE OF f
+        """, (int(flight),)).fetchone()
+        if not available:
+            return jsonify(error="This flight is no longer available for booking."), 409
+        total = cur.execute("SELECT count(*) FROM Booking WHERE FlightID=%s AND BookingStatus <> 'Cancelled'",
+                            (int(flight),)).fetchone()[0]
+        if total >= available[0]:
+            return jsonify(error="This flight is full. Choose another flight."), 409
+
+        if code:
+            digest = hashlib.sha256(code.encode()).hexdigest()
+            passenger = cur.execute("""
+                SELECT p.PassengerID FROM PassengerAccess pa JOIN Passenger p USING (PassengerID)
+                JOIN Person person ON person.PersonID=p.PassengerID
+                WHERE lower(person.Email)=%s AND pa.AccessHash=%s
+            """, (email, digest)).fetchone()
+            if not passenger:
+                return jsonify(error="Email or booking access code is incorrect."), 403
+            passenger_id = passenger[0]
+        else:
+            found = cur.execute("SELECT 1 FROM Person WHERE lower(Email)=%s", (email,)).fetchone()
+            if found:
+                return jsonify(error="An existing passenger must use their access code or contact the operator."), 409
+            passenger_id = insert(cur, "Person", {"FullName": values["name"], "Email": email,
+                                                   "Phone": values["phone"]}, "PersonID")
+            insert(cur, "Passenger", {"PassengerID": passenger_id, "PassportNo": values["passport"]}, "PassengerID")
+            code = secrets.token_urlsafe(24)
+            cur.execute("INSERT INTO PassengerAccess (PassengerID, AccessHash) VALUES (%s, %s)",
+                        (passenger_id, hashlib.sha256(code.encode()).hexdigest()))
+
+        existing = cur.execute("""
+            SELECT BookingID FROM Booking WHERE PassengerID=%s AND FlightID=%s
+            AND BookingStatus <> 'Cancelled'
+        """, (passenger_id, int(flight))).fetchone()
+        if existing:
+            return jsonify(error="You already have an active booking for this flight."), 409
+        booking_id = insert(cur, "Booking", {"PassengerID": passenger_id, "FlightID": int(flight)}, "BookingID")
+    result = {"id": booking_id, "status": "Pending"}
+    if not values["accessCode"]:
+        result["accessCode"] = code
+    return jsonify(result), 201
+
+
 @app.get("/api/overview")
 def overview():
     with connect() as con, con.cursor() as cur:
@@ -144,7 +258,7 @@ def overview():
 @app.route("/api/<table>", methods=["GET", "POST"])
 @app.route("/api/<table>/<int:rid>", methods=["PUT", "DELETE"])
 def crud(table, rid=None):
-    if not operator_signed_in():
+    if not operator_signed_in() and (request.method != "GET" or table not in PUBLIC_TABLES):
         return operator_required()
     if table not in TABLES:
         return jsonify(error="Unknown table."), 404

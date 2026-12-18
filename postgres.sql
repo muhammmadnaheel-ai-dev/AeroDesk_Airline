@@ -85,3 +85,9 @@ CREATE TABLE Payment (
     PaymentStatus VARCHAR(20) NOT NULL DEFAULT 'Pending'
         CHECK (PaymentStatus IN ('Pending','Paid','Refunded'))
 );
+
+/* Guest booking access codes are stored as one-way hashes. */
+CREATE TABLE IF NOT EXISTS PassengerAccess (
+    PassengerID INT PRIMARY KEY REFERENCES Passenger(PassengerID) ON DELETE CASCADE,
+    AccessHash CHAR(64) NOT NULL UNIQUE
+);

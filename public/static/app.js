@@ -29,7 +29,8 @@ const pageSize = 10;
 const dateFormat = new Intl.DateTimeFormat("en", { day: "numeric", month: "short", year: "numeric" });
 const timeFormat = new Intl.DateTimeFormat("en", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 let schema, viewVersion = 0, page = 0, visibleRows = [];
-let activeEdit, activeDelete, noticeTimer;
+let activeEdit, activeDelete, noticeTimer, isOperator = false;
+const publicTables = new Set(["Airline", "Airport", "Aircraft", "Flight"]);
 const history = [];
 const weekday = new Intl.DateTimeFormat("en", { weekday: "short", day: "numeric" });
 
@@ -181,7 +182,7 @@ function cellText(field, value, links) {
 }
 
 function renderRows(context) {
-  const { type, columns, rows, links } = context;
+  const { type, columns, rows, links, editable } = context;
   const query = $("search").value.trim().toLowerCase();
   visibleRows = rows.filter(row => row.some((value, index) =>
     cellText(columns[index], value, links).toLowerCase().includes(query)));
@@ -193,7 +194,7 @@ function renderRows(context) {
   $("previous").disabled = page === 0;
   $("next").disabled = page + 1 >= pages;
   if (!visibleRows.length) return statusMessage($("grid"), query ? "No records match your search." : "No records yet.");
-  const body = table($("grid"), [...columns.map(label), "Actions"]);
+  const body = table($("grid"), [...columns.map(label), ...(editable ? ["Actions"] : [])]);
   for (const row of visibleRows.slice(page * pageSize, (page + 1) * pageSize)) {
     const line = node("tr", null, body);
     row.forEach((value, index) => {
@@ -202,6 +203,7 @@ function renderRows(context) {
       if (field.endsWith("Status") && value) statusCell(td, value);
       else td.textContent = cellText(field, value, links);
     });
+    if (!editable) continue;
     const actions = node("div", null, node("td", null, line), "row-actions");
     const edit = node("button", "Edit", actions, "quiet");
     edit.setAttribute("aria-label", "Edit " + type + " " + row[0]);
@@ -213,25 +215,34 @@ function renderRows(context) {
 }
 
 async function loadRecords(type, version) {
-  const columns = schema[type];
+  let columns = schema[type];
   $("add").disabled = true;
   $("search").disabled = true;
   $("record-count").textContent = "";
   $("pagination").hidden = true;
   statusMessage($("grid"), "Loading records…");
   try {
-    const fields = columns.slice(1).filter(field => references[field]);
+    const summary = !isOperator && !publicTables.has(type);
+    let rows;
+    if (summary) {
+      const result = await api("/api/summary/" + type);
+      columns = result.columns;
+      rows = result.rows;
+    } else {
+      rows = await api("/api/" + type);
+    }
+    const fields = (summary ? columns : columns.slice(1)).filter(field => references[field]);
     const related = [...new Set(fields.map(field => references[field]))];
-    const [rows, ...lists] = await Promise.all([type, ...related].map(key => api("/api/" + key)));
+    const lists = await Promise.all(related.map(key => api("/api/" + key)));
     if (version !== viewVersion) return;
     const links = Object.fromEntries(fields.map(field => {
       const target = references[field];
       const options = lists[related.indexOf(target)].map(row => [row[0], describeReference(target, row)]);
       return [field, new Map(options)];
     }));
-    const context = { type, columns, rows, links };
+    const context = { type, columns, rows, links, editable: isOperator };
     $("add").onclick = () => openEditor(context);
-    $("add").disabled = false;
+    $("add").disabled = !isOperator;
     $("search").disabled = false;
     $("search").oninput = () => { page = 0; renderRows(context); };
     $("previous").onclick = () => { page--; renderRows(context); };
@@ -245,6 +256,7 @@ async function loadRecords(type, version) {
 async function render(reset = false) {
   const version = ++viewVersion;
   const type = location.hash.slice(1);
+  $("operator-link").href = "/?operator=1" + (location.hash || "#overview");
   const showRecords = type !== "overview" && Object.hasOwn(names, type);
   const section = showRecords ? type : "overview";
   for (const link of $("nav").querySelectorAll("a")) {
@@ -256,9 +268,35 @@ async function render(reset = false) {
   $("description").textContent = showRecords ? "Search and manage " + names[type].toLowerCase() + " in your network." :
     "Monitor your network and manage daily airline operations.";
   $("overview").hidden = showRecords;
-  $("records").hidden = $("add").hidden = !showRecords;
+  $("records").hidden = !showRecords;
+  $("add").hidden = true;
+  $("record-access").hidden = true;
   if (reset) { $("search").value = ""; page = 0; }
-  if (!showRecords) return loadOverview(version);
+  if (!showRecords) {
+    api("/api/access").then(access => {
+      if (version === viewVersion) updateOperatorLabel(access.operator);
+    }).catch(() => {});
+    return loadOverview(version);
+  }
+  $("search").disabled = true;
+  $("record-count").textContent = "";
+  $("pagination").hidden = true;
+  statusMessage($("grid"), "Loading records…");
+  try {
+    const access = await api("/api/access");
+    if (version !== viewVersion) return;
+    updateOperatorLabel(access.operator);
+  } catch (error) {
+    if (version === viewVersion) statusMessage($("grid"), error.message, render);
+    return;
+  }
+  $("add").hidden = !isOperator;
+  $("record-access").hidden = isOperator;
+  $("record-access").textContent = publicTables.has(type) ?
+    "Live network records. Operator sign-in enables editing." :
+    "Live summary from Neon. Operator sign-in enables individual records and editing.";
+  $("description").textContent = isOperator ? "Search and manage " + names[type].toLowerCase() + " in your network." :
+    "Browse " + names[type].toLowerCase() + " in your network.";
   $("add").textContent = "+ Add " + type.toLowerCase();
   if (!schema) {
     $("add").disabled = $("search").disabled = true;
@@ -271,6 +309,11 @@ async function render(reset = false) {
     }
   }
   if (version === viewVersion) return loadRecords(type, version);
+}
+
+function updateOperatorLabel(enabled) {
+  isOperator = enabled;
+  $("operator-link").textContent = enabled ? "Operator access active" : "Operator sign-in";
 }
 
 function openEditor({type, columns, links}, row) {
@@ -362,6 +405,62 @@ for (const [group, items] of groups) {
 for (const button of document.querySelectorAll("[data-close]")) {
   button.onclick = () => $(button.dataset.close).close();
 }
+async function openGuestBooking() {
+  $("guest-form").reset();
+  $("guest-fields").hidden = false;
+  $("guest-result").hidden = true;
+  $("guest-result").replaceChildren();
+  errorMessage("guest-error");
+  $("guest-submit").hidden = false;
+  $("guest-submit").disabled = true;
+  const flight = $("guest-flight");
+  flight.replaceChildren();
+  node("option", "Loading available flights…", flight).value = "";
+  $("guest-booking").showModal();
+  try {
+    const flights = await api("/api/bookable-flights");
+    flight.replaceChildren();
+    node("option", flights.length ? "Choose a flight" : "No upcoming flights available", flight).value = "";
+    for (const [id, from, to, departure, airline] of flights) {
+      node("option", from + " → " + to + " · " + dateText(departure) + " · " + airline, flight).value = id;
+    }
+    $("guest-submit").disabled = !flights.length;
+  } catch (error) {
+    errorMessage("guest-error", error.message);
+  }
+}
+
+for (const button of document.querySelectorAll("[data-book]")) button.onclick = openGuestBooking;
+$("guest-form").onsubmit = async event => {
+  event.preventDefault();
+  if ($("guest-submit").disabled) return;
+  $("guest-submit").disabled = true;
+  const closeButtons = $("guest-booking").querySelectorAll("[data-close]");
+  closeButtons.forEach(button => { button.disabled = true; });
+  $("guest-booking").oncancel = event => event.preventDefault();
+  errorMessage("guest-error");
+  try {
+    const result = await api("/api/guest-booking", "POST", Object.fromEntries(new FormData(event.currentTarget)));
+    $("guest-fields").hidden = $("guest-submit").hidden = true;
+    const receipt = $("guest-result");
+    receipt.hidden = false;
+    node("h3", "Booking #" + result.id + " · " + result.status, receipt);
+    node("p", "Your reservation is saved. An operator can confirm it.", receipt);
+    if (result.accessCode) {
+      node("p", "Save this private access code for future bookings. It is displayed once.", receipt);
+      node("code", result.accessCode, receipt);
+    }
+    event.currentTarget.reset();
+    render();
+  } catch (error) {
+    errorMessage("guest-error", error.message);
+  } finally {
+    $("guest-submit").disabled = false;
+    closeButtons.forEach(button => { button.disabled = false; });
+    $("guest-booking").oncancel = null;
+  }
+};
+
 for (const button of document.querySelectorAll("[data-chat]")) {
   button.onclick = () => { $("chat").showModal(); $("question").focus(); };
 }

@@ -27,7 +27,7 @@ Set `OPENROUTER_API_KEY` in your local `.env` and restart Flask. The default mod
 
 ## Operator access
 
-The development server binds to localhost. For a hosted instance, set a strong `AIRLINE_ADMIN_PASSWORD` and serve the app over HTTPS. The overview, weather and suggested answers are public. Choose **Operator sign-in** and sign in as `operator` to manage records and send OpenRouter questions. Keep `.env` private. The database contains passenger and employee fields, and the assistant uses your OpenRouter account.
+The development server binds to localhost. For a hosted instance, set a strong `AIRLINE_ADMIN_PASSWORD` and serve the app over HTTPS. The overview, network tables, de-identified operational summaries, weather and suggested answers are public. Guests can request a pending booking using fictional passenger details and a private access code for repeat reservations. Choose **Operator sign-in** and sign in as `operator` to manage records and send OpenRouter questions. Keep `.env` private. The database contains passenger and employee fields, and the assistant uses your OpenRouter account.
 
 Hero photo by Hieu. [Unsplash](https://unsplash.com/photos/airplane-wing-with-sunrise-over-clouds-vaoKLg5kcR8)
 
@@ -37,4 +37,4 @@ Search for a city from the overview or ask the flight assistant, for example, â€
 
 ## Deploy to Vercel
 
-Import the repository as a Flask project. Set the production environment variables `DATABASE_URL`, `OPENROUTER_API_KEY`, and `AIRLINE_ADMIN_PASSWORD` in Vercel. Set `OPENROUTER_MODEL` only if you want to override the default. Use the pooled Neon connection string and sign in as `operator`. Static assets are served from `public/static`.
+Import the repository as a Flask project. Set the production environment variables `DATABASE_URL`, `OPENROUTER_API_KEY`, and `AIRLINE_ADMIN_PASSWORD` in Vercel. Set `OPENROUTER_MODEL` only if you want to override the default. For an existing Neon database, apply `migrations/001_passenger_access.sql` to add the guest-access table. Use the pooled Neon connection string and sign in as `operator`. Static assets are served from `public/static`.

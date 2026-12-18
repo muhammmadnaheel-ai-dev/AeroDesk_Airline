@@ -1,0 +1,4 @@
+CREATE TABLE IF NOT EXISTS PassengerAccess (
+    PassengerID INT PRIMARY KEY REFERENCES Passenger(PassengerID) ON DELETE CASCADE,
+    AccessHash CHAR(64) NOT NULL UNIQUE
+);
