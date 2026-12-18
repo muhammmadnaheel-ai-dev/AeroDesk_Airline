@@ -153,7 +153,10 @@ def public_summary(table):
 def bookable_flights():
     with connect() as con, con.cursor() as cur:
         rows = cur.execute("""
-            SELECT f.FlightID, d.City, a.City, f.DepartureTime, al.AirlineName
+            SELECT f.FlightID, d.City, a.City, f.DepartureTime, al.AirlineName,
+                   f.ArrivalTime, f.FlightStatus,
+                   ac.Capacity - (SELECT count(*) FROM Booking b WHERE b.FlightID=f.FlightID
+                                  AND b.BookingStatus <> 'Cancelled') AS SeatsAvailable
             FROM Flight f JOIN Airport d ON d.AirportID=f.DepartureAirportID
             JOIN Airport a ON a.AirportID=f.ArrivalAirportID
             JOIN Aircraft ac USING (AircraftID) JOIN Airline al USING (AirlineID)
@@ -163,6 +166,90 @@ def bookable_flights():
             ORDER BY f.DepartureTime
         """).fetchall()
     return jsonify([[str(value) for value in row] for row in rows])
+
+
+def guest_passenger_id(cur, email, code):
+    digest = hashlib.sha256(code.encode()).hexdigest()
+    passenger = cur.execute("""
+        SELECT p.PassengerID FROM PassengerAccess pa JOIN Passenger p USING (PassengerID)
+        JOIN Person person ON person.PersonID=p.PassengerID
+        WHERE lower(person.Email)=%s AND pa.AccessHash=%s
+    """, (email.lower(), digest)).fetchone()
+    return passenger[0] if passenger else None
+
+
+def guest_credentials():
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return None
+    email, code = body.get("email"), body.get("accessCode")
+    if not isinstance(email, str) or not isinstance(code, str):
+        return None
+    email, code = email.strip(), code.strip()
+    if not 1 <= len(email) <= 100 or not 1 <= len(code) <= 80:
+        return None
+    return email, code
+
+
+@app.post("/api/my-bookings")
+def my_bookings():
+    credentials = guest_credentials()
+    if not credentials:
+        return jsonify(error="Enter your booking email and access code."), 400
+    with connect() as con, con.cursor() as cur:
+        passenger_id = guest_passenger_id(cur, *credentials)
+        if not passenger_id:
+            return jsonify(error="Email or booking access code is incorrect."), 403
+        rows = cur.execute("""
+            SELECT b.BookingID, b.BookingDate, b.BookingStatus, f.FlightID,
+                   al.AirlineName, d.City, a.City, f.DepartureTime, f.ArrivalTime,
+                   f.FlightStatus, t.SeatNumber, p.PaymentStatus, p.Amount,
+                   (b.BookingStatus = 'Pending' AND t.TicketID IS NULL AND p.PaymentID IS NULL
+                    AND f.DepartureTime > LOCALTIMESTAMP AND f.FlightStatus IN ('Scheduled','Delayed'))
+            FROM Booking b JOIN Flight f USING (FlightID)
+            JOIN Aircraft ac USING (AircraftID) JOIN Airline al USING (AirlineID)
+            JOIN Airport d ON d.AirportID=f.DepartureAirportID
+            JOIN Airport a ON a.AirportID=f.ArrivalAirportID
+            LEFT JOIN Ticket t USING (BookingID) LEFT JOIN Payment p USING (BookingID)
+            WHERE b.PassengerID=%s ORDER BY f.DepartureTime DESC, b.BookingID DESC
+        """, (passenger_id,)).fetchall()
+    columns = ("id", "date", "status", "flight", "airline", "from", "to", "departure",
+               "arrival", "flightStatus", "seat", "paymentStatus", "amount", "canCancel")
+    bookings = [
+        dict(zip(columns, [str(value) if value is not None else None for value in row[:-1]] + [row[-1]]))
+        for row in rows
+    ]
+    return jsonify(bookings=bookings)
+
+
+@app.post("/api/my-bookings/<int:booking_id>/cancel")
+def cancel_my_booking(booking_id):
+    credentials = guest_credentials()
+    if not credentials:
+        return jsonify(error="Enter your booking email and access code."), 400
+    if booking_id > 2147483647:
+        return jsonify(error="Booking not found."), 404
+    with connect() as con, con.cursor() as cur:
+        passenger_id = guest_passenger_id(cur, *credentials)
+        if not passenger_id:
+            return jsonify(error="Email or booking access code is incorrect."), 403
+        booking = cur.execute("""
+            SELECT b.BookingStatus, (f.DepartureTime > LOCALTIMESTAMP
+                       AND f.FlightStatus IN ('Scheduled','Delayed'))
+            FROM Booking b JOIN Flight f USING (FlightID)
+            WHERE b.BookingID=%s AND b.PassengerID=%s FOR UPDATE OF b
+        """, (booking_id, passenger_id)).fetchone()
+        if not booking:
+            return jsonify(error="Booking not found."), 404
+        if booking[0] == "Cancelled":
+            return jsonify(ok=True)
+        if booking[0] != "Pending" or not booking[1] or cur.execute("""
+            SELECT 1 FROM Ticket WHERE BookingID=%s
+            UNION ALL SELECT 1 FROM Payment WHERE BookingID=%s
+        """, (booking_id, booking_id)).fetchone():
+            return jsonify(error="This reservation requires operator assistance to cancel."), 409
+        cur.execute("UPDATE Booking SET BookingStatus='Cancelled' WHERE BookingID=%s", (booking_id,))
+    return jsonify(ok=True)
 
 
 @app.post("/api/guest-booking")
@@ -199,15 +286,9 @@ def guest_booking():
             return jsonify(error="This flight is full. Choose another flight."), 409
 
         if code:
-            digest = hashlib.sha256(code.encode()).hexdigest()
-            passenger = cur.execute("""
-                SELECT p.PassengerID FROM PassengerAccess pa JOIN Passenger p USING (PassengerID)
-                JOIN Person person ON person.PersonID=p.PassengerID
-                WHERE lower(person.Email)=%s AND pa.AccessHash=%s
-            """, (email, digest)).fetchone()
-            if not passenger:
+            passenger_id = guest_passenger_id(cur, email, code)
+            if not passenger_id:
                 return jsonify(error="Email or booking access code is incorrect."), 403
-            passenger_id = passenger[0]
         else:
             found = cur.execute("SELECT 1 FROM Person WHERE lower(Email)=%s", (email,)).fetchone()
             if found:

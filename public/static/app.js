@@ -405,7 +405,7 @@ for (const [group, items] of groups) {
 for (const button of document.querySelectorAll("[data-close]")) {
   button.onclick = () => $(button.dataset.close).close();
 }
-async function openGuestBooking() {
+async function openGuestBooking(selectedFlight = "") {
   $("guest-form").reset();
   $("guest-fields").hidden = false;
   $("guest-result").hidden = true;
@@ -424,13 +424,124 @@ async function openGuestBooking() {
     for (const [id, from, to, departure, airline] of flights) {
       node("option", from + " → " + to + " · " + dateText(departure) + " · " + airline, flight).value = id;
     }
+    if (typeof selectedFlight === "string") flight.value = selectedFlight;
     $("guest-submit").disabled = !flights.length;
   } catch (error) {
     errorMessage("guest-error", error.message);
   }
 }
 
-for (const button of document.querySelectorAll("[data-book]")) button.onclick = openGuestBooking;
+for (const button of document.querySelectorAll("[data-book]")) button.onclick = () => openGuestBooking();
+
+async function searchFlights(event) {
+  event.preventDefault();
+  const results = $("flight-results");
+  const submit = $("flight-search").querySelector("button");
+  submit.disabled = true;
+  statusMessage(results, "Searching available flights…");
+  try {
+    const flights = await api("/api/bookable-flights");
+    const from = $("flight-from").value.trim().toLowerCase();
+    const to = $("flight-to").value.trim().toLowerCase();
+    const date = $("flight-date").value;
+    const matches = flights.filter(row => row[1].toLowerCase().includes(from) &&
+      row[2].toLowerCase().includes(to) && (!date || row[3].startsWith(date)));
+    results.replaceChildren();
+    for (const [id, origin, destination, departure, airline, arrival, status, seats] of matches) {
+      const card = node("article", null, results, "flight-option");
+      const info = node("div", null, card);
+      node("h3", origin + " → " + destination, info);
+      node("p", airline + " · Flight #" + id, info, "flight-meta");
+      node("p", dateText(departure) + " → " + dateText(arrival), info, "flight-meta");
+      statusCell(info, status);
+      node("span", " · " + seats + " seats available", info, "flight-meta");
+      node("button", "Book flight", card, "primary").onclick = () => openGuestBooking(id);
+    }
+    if (!matches.length) statusMessage(results, "No available flights match your search.");
+  } catch (error) {
+    statusMessage(results, error.message);
+  } finally {
+    submit.disabled = false;
+  }
+}
+$("flight-search").onsubmit = searchFlights;
+
+let bookingView = 0;
+function clearMyBookings() {
+  bookingView++;
+  $("my-bookings-form").reset();
+  $("my-bookings-results").replaceChildren();
+  $("find-bookings").disabled = false;
+  errorMessage("my-bookings-error");
+}
+for (const button of document.querySelectorAll("[data-trips]")) {
+  button.onclick = () => {
+    clearMyBookings();
+    $("my-bookings").showModal();
+  };
+}
+$("my-bookings").addEventListener("close", clearMyBookings);
+async function showMyBookings(credentials, version) {
+  const { bookings } = await api("/api/my-bookings", "POST", credentials);
+  if (version !== bookingView) return;
+  const results = $("my-bookings-results");
+  results.replaceChildren();
+  if (!bookings.length) return statusMessage(results, "You have no reservations yet.");
+  for (const item of bookings) {
+    const card = node("article", null, results, "trip-card");
+    const heading = node("div", null, card, "trip-card-head");
+    node("h3", item.from + " → " + item.to, heading);
+    statusCell(heading, item.status);
+    node("p", "Booking #" + item.id + " · " + item.airline + " · Flight #" + item.flight, card, "flight-meta");
+    const detail = node("div", null, card, "trip-details");
+    for (const [name, value] of [
+      ["Departure", dateText(item.departure)], ["Arrival", dateText(item.arrival)],
+      ["Flight status", item.flightStatus], ["Seat", item.seat ?? "Awaiting ticket"],
+      ["Payment status", item.paymentStatus ?? "No payment recorded"], ["Booked on", dateText(item.date, false)]
+    ]) {
+      const field = node("div", name, detail);
+      node("strong", value, field);
+    }
+    if (item.canCancel) {
+      const cancel = node("button", "Cancel pending booking", card, "quiet");
+      cancel.onclick = async () => {
+        if (!confirm("Cancel booking #" + item.id + "?")) return;
+        cancel.disabled = true;
+        errorMessage("my-bookings-error");
+        try {
+          await api("/api/my-bookings/" + item.id + "/cancel", "POST", credentials);
+          await showMyBookings(credentials, version);
+          render();
+        } catch (error) {
+          if (version === bookingView) errorMessage("my-bookings-error", error.message);
+        } finally {
+          cancel.disabled = false;
+        }
+      };
+    } else if (item.status !== "Cancelled") {
+      node("p", "Contact an operator for changes to this reservation.", card, "flight-meta");
+    }
+  }
+}
+$("my-bookings-form").onsubmit = async event => {
+  event.preventDefault();
+  const version = ++bookingView;
+  const credentials = Object.fromEntries(new FormData(event.currentTarget));
+  const button = $("find-bookings");
+  button.disabled = true;
+  errorMessage("my-bookings-error");
+  statusMessage($("my-bookings-results"), "Loading your reservations…");
+  try {
+    await showMyBookings(credentials, version);
+  } catch (error) {
+    if (version === bookingView) {
+      $("my-bookings-results").replaceChildren();
+      errorMessage("my-bookings-error", error.message);
+    }
+  } finally {
+    if (version === bookingView) button.disabled = false;
+  }
+};
 $("guest-form").onsubmit = async event => {
   event.preventDefault();
   if ($("guest-submit").disabled) return;
@@ -445,7 +556,7 @@ $("guest-form").onsubmit = async event => {
     const receipt = $("guest-result");
     receipt.hidden = false;
     node("h3", "Booking #" + result.id + " · " + result.status, receipt);
-    node("p", "Your reservation is saved. An operator can confirm it.", receipt);
+    node("p", "Your reservation is saved. An operator can confirm it. Use My bookings to track your flight, ticket and payment status.", receipt);
     if (result.accessCode) {
       node("p", "Save this private access code for future bookings. It is displayed once.", receipt);
       node("code", result.accessCode, receipt);

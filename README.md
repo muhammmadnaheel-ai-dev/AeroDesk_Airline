@@ -21,6 +21,13 @@ Copy the environment template only if you do not have a local `.env`. Set `DATAB
 
 For a **new, empty** Neon database, apply `postgres.sql` first through the Neon SQL Editor. Optionally apply `demo.sql` once to load made-up example records. The original SQL Server script and project report are kept for reference. Existing SQL Server data requires a separate export and import.
 
+## Passenger journey
+
+- Search flights by departure city, arrival city, and date. Results show departure and arrival times, availability, and remaining seats.
+- Book a flight with fictional passenger details. Keep the booking ID and private access code shown in the confirmation.
+- Open **My bookings** with the booking email and access code to view reservation status, flight status, seat and payment status. You can cancel pending, upcoming reservations that have no ticket or payment record. Other changes require an operator.
+- Schedule times are displayed as recorded in the university database. The app models airline operations and does not issue real airline tickets or collect payments.
+
 ## Flight assistant
 
 Set `OPENROUTER_API_KEY` in your local `.env` and restart Flask. The default model is `openrouter/free`. Set `OPENROUTER_MODEL` to choose a specific model available to your account. The assistant explains the app and airline terminology. It receives the chat conversation and has no database access. [OpenRouter API documentation](https://openrouter.ai/docs/api/reference/overview)

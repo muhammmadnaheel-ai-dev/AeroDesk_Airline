@@ -126,3 +126,24 @@ dialog::backdrop{background:#102e4185}
 .guest-hint{font-size:13px;color:var(--muted)}
 .guest-result{display:grid;gap:10px;padding:20px}
 .guest-result code{padding:10px;background:#edf4f5;border-radius:8px;overflow-wrap:anywhere;user-select:all}
+
+.flight-search-panel{margin-top:17px}
+.flight-search-form{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) auto;align-items:end;gap:10px;padding:0 19px 19px}
+.flight-search-form label{display:grid;gap:5px;font-size:13px;font-weight:700;min-width:0}
+.flight-search-form input{width:100%;min-width:0;padding:9px;border:1px solid #c8d9df;border-radius:8px;color:inherit;background:white}
+.flight-results{display:grid;gap:9px;padding:0 19px}
+.flight-results:not(:empty){padding-bottom:17px}
+.flight-option{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px;padding:13px;border:1px solid var(--border);border-radius:10px;background:#f9fcfc}
+.flight-option h3,.trip-card h3{font-size:16px;margin:0}
+.flight-meta{font-size:12px;color:var(--muted);margin:5px 0;line-height:1.5}
+.flight-option .primary{white-space:nowrap}
+#my-bookings{width:min(680px,calc(100% - 28px))}
+#my-bookings-results{display:grid;gap:10px;padding:0 19px}
+#my-bookings-results:not(:empty){padding-bottom:17px;padding-top:12px}
+.trip-card{padding:14px;border:1px solid var(--border);border-radius:10px;background:#f9fcfc}
+.trip-card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:9px}
+.trip-details{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin:12px 0}
+.trip-details div{background:white;border:1px solid var(--border);border-radius:8px;padding:8px;font-size:12px}
+.trip-details strong{display:block;font-size:13px;margin-top:4px}
+@media(max-width:680px){.flight-search-form{grid-template-columns:1fr 1fr}.flight-option{align-items:start}.flight-results{padding-inline:12px}.page-actions{width:100%;justify-content:flex-start}.page-head{flex-wrap:wrap}}
+@media(max-width:390px){.flight-option{grid-template-columns:1fr}.trip-details{grid-template-columns:1fr}}

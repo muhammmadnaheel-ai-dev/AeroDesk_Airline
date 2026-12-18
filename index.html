@@ -24,7 +24,7 @@
       <main id="main">
         <div class="page-head">
           <div><h1 id="title" tabindex="-1">Operations overview</h1><p id="description">Monitor your network and manage daily airline operations.</p></div>
-          <div class="page-actions"><button class="primary" data-book>Book a flight</button><button id="add" class="primary" hidden>+ Add record</button></div>
+          <div class="page-actions"><button class="quiet" data-trips>My bookings</button><button class="primary" data-book>Book a flight</button><button id="add" class="primary" hidden>+ Add record</button></div>
         </div>
         <div id="overview">
           <section class="hero" aria-labelledby="hero-title">
@@ -33,6 +33,16 @@
               <h2 id="hero-title">Your network<br>at a glance.</h2>
               <a class="hero-link" href="#Flight">Explore flights <span aria-hidden="true">→</span></a>
             </div>
+          </section>
+          <section class="panel flight-search-panel" aria-labelledby="find-flight-title">
+            <div class="panel-head"><div><h2 id="find-flight-title">Find your next flight</h2><p>Search available departures and see remaining seats.</p></div></div>
+            <form id="flight-search" class="flight-search-form">
+              <label>From<input id="flight-from" placeholder="Departure city" autocomplete="off"></label>
+              <label>To<input id="flight-to" placeholder="Arrival city" autocomplete="off"></label>
+              <label>Departure date<input id="flight-date" type="date"></label>
+              <button class="primary" type="submit">Search flights</button>
+            </form>
+            <div id="flight-results" class="flight-results" aria-live="polite"></div>
           </section>
           <div class="stats" id="stats" aria-label="Network totals"></div>
           <section class="panel weather-panel" aria-labelledby="weather-title">
@@ -82,6 +92,18 @@
       <p id="guest-error" class="error" role="alert" hidden></p>
       <div class="dialog-footer"><button class="quiet" type="button" data-close="guest-booking">Close</button><button id="guest-submit" class="primary" type="submit">Request booking</button></div>
     </form>
+  </dialog>
+  <dialog id="my-bookings" aria-labelledby="my-bookings-title">
+    <div class="dialog-head"><div><h2 id="my-bookings-title">My bookings</h2><p>Track reservations, tickets, and payment status.</p></div><button class="quiet" type="button" data-close="my-bookings" aria-label="Close my bookings">✕</button></div>
+    <form id="my-bookings-form">
+      <div class="fields">
+        <label>Booking email<input name="email" type="email" maxlength="100" autocomplete="email" required></label>
+        <label>Private access code<input name="accessCode" type="password" maxlength="80" autocomplete="off" required></label>
+      </div>
+      <p id="my-bookings-error" class="error" role="alert" hidden></p>
+      <div class="dialog-footer"><button id="find-bookings" class="primary" type="submit">View my bookings</button></div>
+    </form>
+    <div id="my-bookings-results" aria-live="polite"></div>
   </dialog>
   <dialog id="editor" aria-labelledby="editor-title">
     <form id="record-form">
