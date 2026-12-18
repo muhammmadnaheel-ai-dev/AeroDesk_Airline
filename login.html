@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Account access | AeroDesk</title>
+  <link rel="stylesheet" href="/static/app.css">
+  <link rel="stylesheet" href="/static/login.css">
+  <script defer src="/static/login.js"></script>
+</head>
+<body class="auth-page">
+  <main class="auth-layout">
+    <section class="auth-visual">
+      <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">✈</span><span>AeroDesk<small>Airline operations</small></span></a>
+      <div><p class="eyebrow"><span></span> Travel and operations</p><h1>Every journey starts here.</h1><p>Find a flight, manage reservations and stay informed about your airline network.</p></div>
+      <a class="auth-back" href="/">Explore flights without an account →</a>
+    </section>
+    <section class="auth-content" aria-labelledby="account-title">
+      <a class="quiet auth-home" href="/">← Back to AeroDesk</a>
+      <div class="auth-box">
+        <p class="auth-kicker">AeroDesk account</p>
+        <h2 id="account-title">Welcome back</h2>
+        <p id="account-subtitle">Sign in to access your passenger or administrator account.</p>
+        <nav class="auth-navigation" aria-label="Account actions">
+          <a id="sign-in-link" href="/login">Sign in</a><a id="register-link" href="/register">Create account</a>
+        </nav>
+        <form id="login-form" class="auth-form">
+          <label>Email address<input name="email" type="email" placeholder="you@example.com" autocomplete="email" maxlength="100" required></label>
+          <label>Password<input name="password" type="password" autocomplete="current-password" maxlength="128" required></label>
+          <p id="login-error" class="auth-error" role="alert" hidden></p>
+          <button id="login-submit" class="primary" type="submit">Sign in</button>
+        </form>
+        <form id="register-form" class="auth-form" hidden>
+          <div class="auth-fields">
+            <label>Full name<input name="name" autocomplete="name" maxlength="100"></label>
+            <label>Phone<input name="phone" type="tel" autocomplete="tel" maxlength="20"></label>
+            <label class="auth-full">Email address<input name="email" type="email" autocomplete="email" maxlength="100" required></label>
+            <label>Demo passport number<input name="passport" autocomplete="off" maxlength="20"></label>
+            <label>Password<input name="password" type="password" autocomplete="new-password" minlength="8" maxlength="128" required></label>
+            <label class="auth-full">Previous guest code (optional)<input name="accessCode" type="password" maxlength="80" autocomplete="off"></label>
+          </div>
+          <p class="auth-caption">This is a university demo. Use fictional travel details. Previous guest passengers can retain their reservations with a valid private access code.</p>
+          <p id="register-error" class="auth-error" role="alert" hidden></p>
+          <button id="register-submit" class="primary" type="submit">Create passenger account</button>
+        </form>
+        <p class="auth-caption">Passenger and administrator access are managed by AeroDesk.</p>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

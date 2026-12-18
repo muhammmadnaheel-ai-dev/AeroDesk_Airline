@@ -31,7 +31,7 @@ TABLES = {
     "Airline": "AirlineID AirlineName Country",
     "Airport": "AirportID AirportName City Country",
     "Aircraft": "AircraftID AirlineID Model Capacity",
-    "Flight": "FlightID AircraftID DepartureAirportID ArrivalAirportID DepartureTime ArrivalTime FlightStatus",
+    "Flight": "FlightID AircraftID DepartureAirportID ArrivalAirportID DepartureTime ArrivalTime FlightStatus StatusNote",
     "Passenger": "PassengerID FullName Email Phone PassportNo",
     "Employee": "EmployeeID FullName Email Phone AirlineID JobTitle Salary",
     "Booking": "BookingID PassengerID FlightID BookingDate BookingStatus",
@@ -113,6 +113,11 @@ def prevent_authenticated_caching(response):
     if request.path.startswith("/api/") or "operator" in request.args:
         response.headers["Cache-Control"] = "private, no-store"
     return response
+
+
+@app.errorhandler(psycopg.errors.RaiseException)
+def operational_conflict(error):
+    return jsonify(error=error.diag.message_primary or "Cannot complete this operation."), 409
 
 
 @app.errorhandler(psycopg.IntegrityError)
@@ -262,7 +267,22 @@ def admin_panel():
         events = cur.execute("""
             SELECT Email, Successful, OccurredAt FROM SignInEvent ORDER BY EventID DESC LIMIT 100
         """).fetchall()
-    return jsonify(counts=counts, accounts=accounts, events=events)
+        financial = cur.execute("""
+            SELECT COALESCE(sum(Amount) FILTER (WHERE PaymentStatus='Paid'),0),
+                   COALESCE(sum(Amount) FILTER (WHERE PaymentStatus='Pending'),0),
+                   COALESCE(sum(Amount) FILTER (WHERE PaymentStatus='Refunded'),0),
+                   (SELECT count(*) FROM Ticket),
+                   (SELECT count(*) FROM Flight WHERE FlightStatus='Delayed'),
+                   (SELECT count(*) FROM Flight WHERE FlightStatus='Cancelled')
+            FROM Payment
+        """).fetchone()
+    return jsonify(counts=counts, accounts=accounts, events=events, financial=financial)
+
+
+@app.get("/login")
+@app.get("/register")
+def login_page():
+    return send_from_directory(HERE, "login.html")
 
 
 @app.get("/api/schema")
@@ -305,6 +325,48 @@ def bookable_flights():
     return jsonify([[str(value) for value in row] for row in rows])
 
 
+@app.get("/api/flight-search")
+def flight_search():
+    with connect() as con, con.cursor() as cur:
+        rows = cur.execute("""
+            SELECT f.FlightID, d.City, a.City, f.DepartureTime, al.AirlineName,
+                   f.ArrivalTime, f.FlightStatus,
+                   GREATEST(ac.Capacity - (SELECT count(*) FROM Booking b WHERE b.FlightID=f.FlightID
+                                  AND b.BookingStatus <> 'Cancelled'), 0), f.StatusNote
+            FROM Flight f JOIN Airport d ON d.AirportID=f.DepartureAirportID
+            JOIN Airport a ON a.AirportID=f.ArrivalAirportID
+            JOIN Aircraft ac USING (AircraftID) JOIN Airline al USING (AirlineID)
+            WHERE f.DepartureTime > LOCALTIMESTAMP ORDER BY f.DepartureTime
+        """).fetchall()
+    return jsonify([[str(value) for value in row] for row in rows])
+
+
+@app.get("/api/seat-map/<int:booking_id>")
+def seat_map(booking_id):
+    if not operator_signed_in():
+        return operator_required()
+    if booking_id > 2147483647:
+        return jsonify(error="Booking not found."), 404
+    with connect() as con, con.cursor() as cur:
+        record = cur.execute("""
+            SELECT b.FlightID, b.BookingStatus, ac.Capacity
+            FROM Booking b JOIN Flight f USING (FlightID) JOIN Aircraft ac USING (AircraftID)
+            WHERE b.BookingID=%s
+        """, (booking_id,)).fetchone()
+        if not record:
+            return jsonify(error="Booking not found."), 404
+        if record[1] != "Confirmed":
+            return jsonify(error="Confirm the booking before assigning a seat."), 409
+        occupied = cur.execute("""
+            SELECT t.SeatNumber FROM Ticket t JOIN Booking b USING (BookingID)
+            WHERE b.FlightID=%s AND b.BookingID<>%s AND b.BookingStatus <> 'Cancelled'
+        """, (record[0], booking_id)).fetchall()
+    occupied = {seat for (seat,) in occupied}
+    # This demo uses six seats per row, A to F, for each aircraft model.
+    seats = [f"{i // 6 + 1}{'ABCDEF'[i % 6]}" for i in range(min(record[2], 59994))]
+    return jsonify(seats=[{"seat": seat, "available": seat not in occupied} for seat in seats])
+
+
 def guest_passenger_id(cur, email, code):
     digest = hashlib.sha256(code.encode()).hexdigest()
     passenger = cur.execute("""
@@ -343,7 +405,7 @@ def my_bookings():
         rows = cur.execute("""
             SELECT b.BookingID, b.BookingDate, b.BookingStatus, f.FlightID,
                    al.AirlineName, d.City, a.City, f.DepartureTime, f.ArrivalTime,
-                   f.FlightStatus, t.SeatNumber, p.PaymentStatus, p.Amount,
+                   f.FlightStatus, t.SeatNumber, p.PaymentStatus, p.Amount, t.TicketID, p.PaymentMethod, f.StatusNote,
                    (b.BookingStatus = 'Pending' AND t.TicketID IS NULL AND p.PaymentID IS NULL
                     AND f.DepartureTime > LOCALTIMESTAMP AND f.FlightStatus IN ('Scheduled','Delayed'))
             FROM Booking b JOIN Flight f USING (FlightID)
@@ -354,7 +416,7 @@ def my_bookings():
             WHERE b.PassengerID=%s ORDER BY f.DepartureTime DESC, b.BookingID DESC
         """, (passenger_id,)).fetchall()
     columns = ("id", "date", "status", "flight", "airline", "from", "to", "departure",
-               "arrival", "flightStatus", "seat", "paymentStatus", "amount", "canCancel")
+               "arrival", "flightStatus", "seat", "paymentStatus", "amount", "ticketId", "paymentMethod", "statusNote", "canCancel")
     bookings = [
         dict(zip(columns, [str(value) if value is not None else None for value in row[:-1]] + [row[-1]]))
         for row in rows
@@ -372,6 +434,7 @@ def cancel_my_booking(booking_id):
     if booking_id > 2147483647:
         return jsonify(error="Booking not found."), 404
     with connect() as con, con.cursor() as cur:
+        cur.execute("SELECT pg_advisory_xact_lock(621314)")
         if passenger_id is None:
             passenger_id = guest_passenger_id(cur, *credentials)
         if not passenger_id:
@@ -418,6 +481,7 @@ def guest_booking():
         return jsonify(error="Complete your passenger details to make a first booking."), 400
 
     with connect() as con, con.cursor() as cur:
+        cur.execute("SELECT pg_advisory_xact_lock(621314)")
         available = cur.execute("""
             SELECT ac.Capacity FROM Flight f JOIN Aircraft ac USING (AircraftID)
             WHERE f.FlightID=%s AND f.DepartureTime > LOCALTIMESTAMP
@@ -470,7 +534,7 @@ def overview():
         """).fetchone()
         flights = cur.execute("""
             SELECT f.FlightID, al.AirlineName, d.City, a.City, f.DepartureTime,
-                   f.ArrivalTime, f.FlightStatus
+                   f.ArrivalTime, f.FlightStatus, f.StatusNote
             FROM Flight f JOIN Aircraft ac USING (AircraftID)
             JOIN Airline al USING (AirlineID)
             JOIN Airport d ON d.AirportID = f.DepartureAirportID
@@ -498,6 +562,9 @@ def crud(table, rid=None):
             cur.execute(f"SELECT {', '.join(cols)} FROM {source} ORDER BY {key}")
             return jsonify([[None if value is None else str(value) for value in row] for row in cur])
 
+        if table in {"Flight", "Aircraft", "Booking", "Ticket"}:
+            cur.execute("SELECT pg_advisory_xact_lock(621314)")
+
         if rid is not None and not cur.execute(
             f"SELECT {key} FROM {table} WHERE {key}=%s FOR UPDATE", (rid,)
         ).fetchone():
@@ -521,7 +588,7 @@ def crud(table, rid=None):
             column: value.strip() if isinstance(value, str) else value
             for column, value in body.items() if column in cols[1:]
         }
-        data = {column: value for column, value in data.items() if value != ""}
+        data = {column: value for column, value in data.items() if value != "" or column == "StatusNote"}
         person = {column: data.pop(column) for column in PERSON & data.keys()} if table in SUBTYPES else {}
         if request.method == "POST":
             if table in SUBTYPES:

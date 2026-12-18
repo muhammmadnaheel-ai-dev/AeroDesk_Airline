@@ -10,15 +10,15 @@ A university database project with a responsive airline operations dashboard, pa
 | --- | --- |
 | Register and sign in with email and password | Role-protected administrator sign-in |
 | Search routes, departure dates and available seats | Create, read, update and delete operational records |
-| Book flights and view personal reservations | Manage airlines, aircraft, airports and flights |
-| Track flight, ticket and payment status | Manage passengers, employees, bookings, tickets and payments |
+| Book flights and view personal reservations | Manage airline schedules, delays, cancellations and status notes |
+| Track flight, ticket and payment status | Allocate available seats, issue tickets and monitor payments and revenue |
 | Cancel eligible pending reservations | View registered accounts and recent sign-in audit history |
 
-The public dashboard displays flight schedules, network summaries and weather forecasts. The flight assistant supports quick answers, city forecasts and OpenRouter-powered admin questions.
+The public dashboard displays flight schedules, status notes, full or unavailable flights, network summaries and weather forecasts. Administrators can check current city weather for both airports before recording a schedule or flight-status change. Forecasts are informative and do not automatically make aviation decisions. The flight assistant supports quick answers, city forecasts and OpenRouter-powered admin questions.
 
 ## Database design
 
-The normalized PostgreSQL schema separates airline network, passenger and employee, reservation and account data. Primary and foreign keys enforce relationships between the tables. Common personal attributes are stored in Person. Passenger and Employee reference that shared record, and views combine their details for the application. Account stores password hashes and roles, while SignInEvent records successful and unsuccessful sign-in attempts. Guest access codes are hashed in PassengerAccess.
+The normalized PostgreSQL schema separates airline network, passenger and employee, reservation and account data. Transactional database rules prevent overbooking, duplicate active bookings and duplicate seat assignments, and guard aircraft capacity changes. Ticket issuance requires a confirmed reservation. The app uses a simplified six-seat row layout (A through F). Primary and foreign keys enforce relationships between the tables. Common personal attributes are stored in Person. Passenger and Employee reference that shared record, and views combine their details for the application. Account stores password hashes and roles, while SignInEvent records successful and unsuccessful sign-in attempts. Guest access codes are hashed in PassengerAccess.
 
 - [PostgreSQL schema](postgres.sql)
 - [Database design and ER diagram](REPORT.md)

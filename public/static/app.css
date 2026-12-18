@@ -158,3 +158,5 @@ dialog::backdrop{background:#102e4185}
 #admin-content .table-wrap{border:1px solid var(--border);border-radius:8px;margin-top:8px}
 .admin-links{display:flex;gap:6px;flex-wrap:wrap}
 @media(max-width:760px){.account-actions{gap:5px}.account-actions button{padding:7px 8px;font-size:11px}#account-name{display:none}.topbar{flex-wrap:wrap;gap:8px;padding-block:8px}}
+
+.route-weather{display:grid;gap:8px;margin-top:10px}.route-weather .weather-card{min-width:0}

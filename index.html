@@ -111,36 +111,12 @@
     </form>
     <div id="my-bookings-results" aria-live="polite"></div>
   </dialog>
-  <dialog id="auth-dialog" aria-labelledby="auth-title">
-    <div class="dialog-head"><div><h2 id="auth-title">Welcome to AeroDesk</h2><p>Sign in to your passenger or administrator account.</p></div><button class="quiet" type="button" data-close="auth-dialog" aria-label="Close sign in">✕</button></div>
-    <div class="auth-tabs" role="group" aria-label="Account access">
-      <button id="auth-login-tab" class="primary" type="button" aria-pressed="true">Sign in</button>
-      <button id="auth-register-tab" class="quiet" type="button" aria-pressed="false">Create account</button>
-    </div>
-    <form id="login-form">
-      <div class="fields"><label>Email<input name="email" type="email" autocomplete="email" maxlength="100" required></label><label>Password<input name="password" type="password" autocomplete="current-password" maxlength="128" required></label></div>
-      <p id="login-error" class="error" role="alert" hidden></p>
-      <div class="dialog-footer"><button id="login-submit" class="primary" type="submit">Sign in</button></div>
-    </form>
-    <form id="register-form" hidden>
-      <div class="fields">
-        <label>Email<input type="email" name="email" autocomplete="email" maxlength="100" required></label>
-        <label>Password<input type="password" name="password" autocomplete="new-password" minlength="8" maxlength="128" required></label>
-        <label>Full name<input name="name" autocomplete="name" maxlength="100"></label>
-        <label>Phone<input name="phone" type="tel" autocomplete="tel" maxlength="20"></label>
-        <label>Demo passport number<input name="passport" maxlength="20" autocomplete="off"></label>
-        <label>Previous guest code (optional)<input name="accessCode" type="password" maxlength="80" autocomplete="off"></label>
-        <p class="guest-wide guest-hint">Use fictional travel details for this university demo. Previous guest passengers can provide their private booking access code to retain their reservations.</p>
-      </div>
-      <p id="register-error" class="error" role="alert" hidden></p>
-      <div class="dialog-footer"><button id="register-submit" class="primary" type="submit">Create passenger account</button></div>
-    </form>
-  </dialog>
   <dialog id="admin-panel" aria-labelledby="admin-title">
     <div class="dialog-head"><div><h2 id="admin-title">Administration</h2><p>Account records, sign-in history and operations.</p></div><button class="quiet" type="button" data-close="admin-panel" aria-label="Close admin panel">✕</button></div>
     <div id="admin-content">
       <div id="admin-stats" class="stats"></div>
-      <div class="admin-links"><a class="quiet" href="#Booking">Manage bookings</a><a class="quiet" href="#Passenger">Manage passengers</a><a class="quiet" href="#Flight">Manage flights</a><a class="quiet" href="#Payment">Manage payments</a><button id="admin-refresh" class="quiet" type="button">Refresh</button></div>
+      <h3>Operations and finance</h3><div id="admin-financial" class="stats"></div>
+      <div class="admin-links"><a class="quiet" href="#Booking">Manage bookings</a><a class="quiet" href="#Passenger">Manage passengers</a><a class="quiet" href="#Flight">Manage flights</a><a class="quiet" href="#Payment">Manage payments</a><a class="quiet" href="#Ticket">Issue tickets</a><button id="admin-refresh" class="quiet" type="button">Refresh</button></div>
       <h3>Registered accounts</h3><p class="guest-hint">Most recent 100 accounts</p><div id="admin-accounts" class="table-wrap"></div>
       <h3>Sign-in activity</h3><p class="guest-hint">Most recent 100 attempts (UTC)</p><div id="admin-events" class="table-wrap"></div>
     </div>

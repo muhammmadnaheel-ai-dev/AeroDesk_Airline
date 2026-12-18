@@ -152,8 +152,8 @@ async function loadOverview(version) {
     if (version !== viewVersion) return;
     showStats(counts);
     if (!flights.length) return statusMessage($("schedule"), "No flights have been added yet.");
-    const body = table($("schedule"), ["Flight", "Airline", "Route", "Departure", "Arrival", "Status"]);
-    for (const [id, airline, from, to, departure, arrival, status] of flights) {
+    const body = table($("schedule"), ["Flight", "Airline", "Route", "Departure", "Arrival", "Status", "Notice"]);
+    for (const [id, airline, from, to, departure, arrival, status, note] of flights) {
       const row = node("tr", null, body);
       node("td", "#" + id, row, "id");
       node("td", airline, row);
@@ -161,6 +161,7 @@ async function loadOverview(version) {
       node("td", dateText(departure), row);
       node("td", dateText(arrival), row);
       statusCell(node("td", null, row), status);
+      node("td", note || "—", row);
     }
   } catch (error) {
     if (version === viewVersion) statusMessage($("schedule"), error.message, render);
@@ -240,7 +241,9 @@ async function loadRecords(type, version) {
       const options = lists[related.indexOf(target)].map(row => [row[0], describeReference(target, row)]);
       return [field, new Map(options)];
     }));
-    const context = { type, columns, rows, links, editable: isOperator };
+    const airportRows = lists[related.indexOf("Airport")] || [];
+    const airportCities = new Map(airportRows.map(row => [row[0], row[2] + ", " + row[3]]));
+    const context = { type, columns, rows, links, editable: isOperator, airportCities };
     $("add").onclick = () => openEditor(context);
     $("add").disabled = !isOperator;
     $("search").disabled = false;
@@ -319,20 +322,26 @@ function updateOperatorLabel(access) {
   $("admin-link").hidden = !isOperator;
   $("account-name").hidden = !currentAccount;
   $("account-name").textContent = currentAccount?.name || currentAccount?.email || "";
+  if (isOperator && new URLSearchParams(location.search).get("admin") === "1") {
+    window.history.replaceState({}, "", "/" + location.hash);
+    openAdminPanel();
+  }
 }
 
-function openEditor({type, columns, links}, row) {
+function openEditor({type, columns, links, airportCities}, row) {
   activeEdit = { type, id: row?.[0] };
   $("editor-title").textContent = (row ? "Edit " : "Add ") + type.toLowerCase();
   $("fields").replaceChildren();
   errorMessage("form-error");
+  $("save").disabled = false;
   for (const [index, field] of columns.slice(1).entries()) {
     const current = row?.[index + 1] ?? "";
     const caption = node("label", references[field] && !field.includes("Airport") ? references[field] : label(field), $("fields"));
-    const options = links[field] ?? choices[field]?.map(value => [value, value]);
+    const isSeat = type === "Ticket" && field === "SeatNumber";
+    const options = isSeat ? [] : links[field] ?? choices[field]?.map(value => [value, value]);
     const input = node(options ? "select" : "input", null, caption);
     input.name = field;
-    input.required = !["BookingDate", "IssueDate"].includes(field);
+    input.required = !["BookingDate", "IssueDate", "StatusNote"].includes(field);
     if (options) {
       node("option", "Select " + caption.firstChild.textContent.toLowerCase(), input).value = "";
       for (const [value, label] of options) node("option", label, input).value = value;
@@ -349,9 +358,65 @@ function openEditor({type, columns, links}, row) {
       input.min = input.step;
     }
     if (input.type === "datetime-local") input.step = "1";
+    if (field === "StatusNote") { input.maxLength = 180; input.placeholder = "E.g. delayed due to heavy rain"; }
     input.value = input.type === "datetime-local" ? current.replace(" ", "T") : current;
   }
+  if (type === "Flight") {
+    const weatherPanel = node("div", null, $("fields"), "guest-wide");
+    const weatherButton = node("button", "Check route weather", weatherPanel, "quiet");
+    weatherButton.type = "button";
+    node("p", "Current modeled city weather. Use the flight status and note to record an operational decision.", weatherPanel, "flight-meta");
+    const routeWeather = node("div", null, weatherPanel, "route-weather");
+    weatherButton.onclick = async () => {
+      const form = $("record-form");
+      const destinations = [form.elements.DepartureAirportID.value, form.elements.ArrivalAirportID.value]
+        .map(id => airportCities.get(id)).filter(Boolean);
+      if (!destinations.length) return statusMessage(routeWeather, "Choose the route airports first.");
+      weatherButton.disabled = true;
+      statusMessage(routeWeather, "Checking weather…");
+      const forecasts = await Promise.allSettled(destinations.map(city => api("/api/weather?city=" + encodeURIComponent(city))));
+      routeWeather.replaceChildren();
+      forecasts.forEach((forecast, index) => {
+        if (forecast.status === "fulfilled") weatherCard(forecast.value.weather, routeWeather);
+        else node("p", destinations[index] + ": " + forecast.reason.message, routeWeather, "flight-meta");
+      });
+      weatherButton.disabled = false;
+    };
+  }
   $("editor").showModal();
+  if (type === "Ticket") {
+    const booking = $("record-form").elements.BookingID;
+    const seat = $("record-form").elements.SeatNumber;
+    const initialSeat = row?.[columns.indexOf("SeatNumber")] ?? "";
+    let seatRequest = 0;
+    const loadSeats = async selected => {
+      const version = ++seatRequest;
+      seat.replaceChildren();
+      node("option", "Choose a confirmed booking first", seat).value = "";
+      seat.disabled = true;
+      $("save").disabled = true;
+      errorMessage("form-error");
+      if (!booking.value) return;
+      try {
+        const result = await api("/api/seat-map/" + booking.value);
+        if (version !== seatRequest) return;
+        seat.replaceChildren();
+        node("option", "Choose an available seat", seat).value = "";
+        for (const option of result.seats) {
+          const entry = node("option", option.seat + (option.available ? "" : " · Unavailable"), seat);
+          entry.value = option.seat;
+          entry.disabled = !option.available;
+        }
+        seat.value = selected;
+        seat.disabled = false;
+        $("save").disabled = false;
+      } catch (error) {
+        if (version === seatRequest) errorMessage("form-error", error.message);
+      }
+    };
+    booking.onchange = () => loadSeats("");
+    loadSeats(initialSeat);
+  }
 }
 
 function openDelete(type, id) {
@@ -433,8 +498,8 @@ async function openGuestBooking(selectedFlight = "") {
     const flights = await api("/api/bookable-flights");
     flight.replaceChildren();
     node("option", flights.length ? "Choose a flight" : "No upcoming flights available", flight).value = "";
-    for (const [id, from, to, departure, airline] of flights) {
-      node("option", from + " → " + to + " · " + dateText(departure) + " · " + airline, flight).value = id;
+    for (const [id, from, to, departure, airline, arrival, status, seats] of flights) {
+      node("option", from + " → " + to + " · " + dateText(departure) + " · " + airline + " · " + seats + " seats", flight).value = id;
     }
     if (typeof selectedFlight === "string") flight.value = selectedFlight;
     $("guest-submit").disabled = !flights.length;
@@ -452,14 +517,14 @@ async function searchFlights(event) {
   submit.disabled = true;
   statusMessage(results, "Searching available flights…");
   try {
-    const flights = await api("/api/bookable-flights");
+    const flights = await api("/api/flight-search");
     const from = $("flight-from").value.trim().toLowerCase();
     const to = $("flight-to").value.trim().toLowerCase();
     const date = $("flight-date").value;
     const matches = flights.filter(row => row[1].toLowerCase().includes(from) &&
       row[2].toLowerCase().includes(to) && (!date || row[3].startsWith(date)));
     results.replaceChildren();
-    for (const [id, origin, destination, departure, airline, arrival, status, seats] of matches) {
+    for (const [id, origin, destination, departure, airline, arrival, status, seats, note] of matches) {
       const card = node("article", null, results, "flight-option");
       const info = node("div", null, card);
       node("h3", origin + " → " + destination, info);
@@ -467,9 +532,13 @@ async function searchFlights(event) {
       node("p", dateText(departure) + " → " + dateText(arrival), info, "flight-meta");
       statusCell(info, status);
       node("span", " · " + seats + " seats available", info, "flight-meta");
-      node("button", "Book flight", card, "primary").onclick = () => openGuestBooking(id);
+      if (note) node("p", note, info, "flight-meta");
+      const open = ["Scheduled", "Delayed"].includes(status) && Number(seats) > 0;
+      const button = node("button", open ? "Book flight" : Number(seats) === 0 ? "Full" : "Unavailable", card, "primary");
+      button.disabled = !open;
+      button.onclick = () => openGuestBooking(id);
     }
-    if (!matches.length) statusMessage(results, "No available flights match your search.");
+    if (!matches.length) statusMessage(results, "No flights match your search.");
   } catch (error) {
     statusMessage(results, error.message);
   } finally {
@@ -518,11 +587,13 @@ async function showMyBookings(credentials, version) {
     for (const [name, value] of [
       ["Departure", dateText(item.departure)], ["Arrival", dateText(item.arrival)],
       ["Flight status", item.flightStatus], ["Seat", item.seat ?? "Awaiting ticket"],
-      ["Payment status", item.paymentStatus ?? "No payment recorded"], ["Booked on", dateText(item.date, false)]
+      ["Ticket number", item.ticketId ?? "Awaiting issue"], ["Payment amount", item.amount ?? "—"],
+      ["Payment status", item.paymentStatus ?? "No payment recorded"], ["Payment method", item.paymentMethod ?? "—"], ["Booked on", dateText(item.date, false)]
     ]) {
       const field = node("div", name, detail);
       node("strong", value, field);
     }
+    if (item.statusNote) node("p", item.statusNote, card, "flight-meta");
     if (item.canCancel) {
       const cancel = node("button", "Cancel pending booking", card, "quiet");
       cancel.onclick = async () => {
@@ -593,44 +664,7 @@ $("guest-form").onsubmit = async event => {
   }
 };
 
-function setAuthMode(registering) {
-  $("login-form").hidden = registering;
-  $("register-form").hidden = !registering;
-  $("auth-login-tab").className = registering ? "quiet" : "primary";
-  $("auth-register-tab").className = registering ? "primary" : "quiet";
-  $("auth-login-tab").setAttribute("aria-pressed", String(!registering));
-  $("auth-register-tab").setAttribute("aria-pressed", String(registering));
-  errorMessage("login-error");
-  errorMessage("register-error");
-}
-$("auth-login-tab").onclick = () => setAuthMode(false);
-$("auth-register-tab").onclick = () => setAuthMode(true);
-$("operator-link").onclick = () => {
-  $("login-form").reset();
-  $("register-form").reset();
-  setAuthMode(false);
-  $("auth-dialog").showModal();
-};
-for (const mode of ["login", "register"]) {
-  $(mode + "-form").onsubmit = async event => {
-    event.preventDefault();
-    const button = $(mode + "-submit");
-    button.disabled = true;
-    errorMessage(mode + "-error");
-    try {
-      await api("/api/auth/" + mode, "POST", Object.fromEntries(new FormData(event.currentTarget)));
-      $(mode + "-form").reset();
-      updateOperatorLabel(await api("/api/access"));
-      $("auth-dialog").close();
-      await render();
-      if (isOperator) openAdminPanel();
-    } catch (error) {
-      errorMessage(mode + "-error", error.message);
-    } finally {
-      button.disabled = false;
-    }
-  };
-}
+$("operator-link").onclick = () => { location.href = "/login" + location.hash; };
 $("logout").onclick = async () => {
   try {
     await api("/api/auth/logout", "POST", {});
@@ -649,13 +683,22 @@ async function loadAdminPanel() {
   statusMessage($("admin-accounts"), "Loading accounts…");
   $("admin-events").replaceChildren();
   $("admin-stats").replaceChildren();
+  $("admin-financial").replaceChildren();
   try {
-    const {counts, accounts, events} = await api("/api/admin");
+    const {counts, accounts, events, financial} = await api("/api/admin");
     for (const [title, value] of [["Passenger accounts", counts[0]], ["Successful sign-ins", counts[1]],
       ["Pending bookings",counts[2]], ["Total accounts", counts[3]]]) {
       const card = node("article", null, $("admin-stats"), "stat");
       const content = node("div", null, card);
       node("strong", value, content);
+      node("span", title, content);
+    }
+    for (const [title,value] of [["Paid revenue",financial[0]], ["Pending payments",financial[1]],
+      ["Refunded",financial[2]], ["Tickets issued",financial[3]], ["Delayed flights",financial[4]],
+      ["Cancelled flights",financial[5]]]) {
+      const card = node("article", null, $("admin-financial"), "stat");
+      const content = node("div", null, card);
+      node("strong", Number(value).toLocaleString("en", {maximumFractionDigits: 2}), content);
       node("span", title, content);
     }
     const users = table($("admin-accounts"), ["Email", "Name", "Role", "Registered", "Last sign-in"]);

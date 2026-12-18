@@ -1,0 +1,25 @@
+.auth-page{min-height:100vh;background:#f4f7f8}
+.auth-layout{min-height:100vh;max-width:none;display:grid;grid-template-columns:minmax(0,1fr) minmax(420px,.9fr);padding:0}
+.auth-visual{padding:38px 48px;display:flex;flex-direction:column;justify-content:space-between;gap:30px;background:linear-gradient(150deg,#102633ed,#132d3cba 42%,#153d46c9),var(--hero-image);background-position:center;background-size:cover;color:white}
+.auth-visual .brand{margin:0}
+.auth-visual h1{font-size:clamp(40px,5.4vw,82px);line-height:1.03;max-width:700px;margin:18px 0;letter-spacing:-.06em}
+.auth-visual p:not(.eyebrow){font-size:18px;color:#d5e6e9;max-width:480px;line-height:1.6}
+.auth-back{color:#c1f2e5;font-size:14px;font-weight:700}
+.auth-content{position:relative;display:grid;place-items:center;padding:70px 36px 35px}
+.auth-home{position:absolute;top:24px;right:24px}
+.auth-box{width:min(100%,500px);background:#fff;border:1px solid var(--border);border-radius:20px;padding:30px;box-shadow:0 20px 70px #1735430a}
+.auth-kicker{color:#087568;text-transform:uppercase;letter-spacing:.1em;font-weight:700;font-size:11px;margin-bottom:10px}
+.auth-box h2{font-size:30px;letter-spacing:-.04em;line-height:1.2}
+#account-subtitle,.auth-caption{color:var(--muted);font-size:13px;line-height:1.5;margin-top:8px}
+.auth-navigation{display:grid;grid-template-columns:1fr 1fr;margin:23px 0 20px;border-radius:10px;background:#eff4f5;padding:4px;gap:4px}
+.auth-navigation a{padding:10px;text-align:center;border-radius:7px;font-size:13px;font-weight:700;text-decoration:none;color:#385360}
+.auth-navigation a[aria-current=page]{background:#fff;color:#075950;box-shadow:0 2px 6px #17354317}
+.auth-form,.auth-fields{display:grid;gap:13px}
+.auth-fields{grid-template-columns:1fr 1fr}
+.auth-full{grid-column:1/-1}
+.auth-form label{display:grid;gap:6px;min-width:0;font-size:13px;font-weight:700}
+.auth-form input{width:100%;min-width:0;border:1px solid #c8d9df;border-radius:9px;padding:11px;background:white;color:#172f40}
+.auth-form button{padding:13px;margin-top:3px}
+.auth-error{font-size:13px;color:#a42737;line-height:1.4}
+@media(max-width:800px){.auth-layout{grid-template-columns:1fr}.auth-visual{min-height:230px;padding:22px}.auth-visual h1{font-size:36px;margin:10px 0}.auth-visual p:not(.eyebrow){font-size:14px}.auth-back{display:none}.auth-content{padding:22px 12px 36px}.auth-home{display:none}}
+@media(max-width:420px){.auth-box{padding:19px}.auth-fields{grid-template-columns:1fr}.auth-form input{padding:10px}}
