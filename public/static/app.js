@@ -13,6 +13,7 @@ const references = {
   ArrivalAirportID: "Airport", PassengerID: "Passenger", FlightID: "Flight", BookingID: "Booking"
 };
 const choices = {
+  CabinClass: ["Economy", "Business"],
   FlightStatus: ["Scheduled", "Delayed", "Departed", "Arrived", "Cancelled"],
   BookingStatus: ["Pending", "Confirmed", "Cancelled"],
   PaymentStatus: ["Pending", "Paid", "Refunded"],
@@ -341,7 +342,7 @@ function openEditor({type, columns, links, airportCities}, row) {
     const options = isSeat ? [] : links[field] ?? choices[field]?.map(value => [value, value]);
     const input = node(options ? "select" : "input", null, caption);
     input.name = field;
-    input.required = !["BookingDate", "IssueDate", "StatusNote"].includes(field);
+    input.required = !["BookingDate", "IssueDate", "StatusNote", "RequestedSeat", "FareAmount"].includes(field);
     if (options) {
       node("option", "Select " + caption.firstChild.textContent.toLowerCase(), input).value = "";
       for (const [value, label] of options) node("option", label, input).value = value;
@@ -352,9 +353,9 @@ function openEditor({type, columns, links, airportCities}, row) {
     }
     input.type = field.endsWith("Time") ? "datetime-local" : field.endsWith("Date") ? "date" :
       field === "Email" ? "email" : field === "Phone" ? "tel" :
-      ["Capacity", "Amount", "Salary"].includes(field) ? "number" : "text";
+      ["Capacity", "BusinessCapacity", "EconomyFare", "BusinessFare", "FareAmount", "Amount", "Salary"].includes(field) ? "number" : "text";
     if (input.type === "number") {
-      input.step = field === "Capacity" ? "1" : "0.01";
+      input.step = ["Capacity", "BusinessCapacity"].includes(field) ? "1" : "0.01";
       input.min = input.step;
     }
     if (input.type === "datetime-local") input.step = "1";

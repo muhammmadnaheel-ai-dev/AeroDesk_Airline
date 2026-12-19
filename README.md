@@ -16,6 +16,14 @@ A university database project with a responsive airline operations dashboard, pa
 
 The live site opens with the sign-in page. Visitors may choose Explore flights without an account to open the public dashboard, which displays flight schedules, status notes, full or unavailable flights, network summaries and weather forecasts. Administrators can check current city weather for both airports before recording a schedule or flight-status change. Forecasts are informative and do not automatically make aviation decisions. The flight assistant supports quick answers, city forecasts and OpenRouter-powered admin questions.
 
+### Role-based portals
+
+- **Passenger** — search flights, check Economy and Business capacity, select seats, submit demo payments, view booking status and electronic tickets.
+- **Administrator** — manage cabin capacities and fares, update flight schedules and weather disruption notes, approve payments and issue tickets in one transaction, manage employee login access, and review accounts and sign-in activity.
+- **Employee** — sign in with administrator-created credentials and view the assigned airline’s flight schedule.
+
+Seat holds and cabin capacities are enforced in PostgreSQL. Payment submission is a simulation, with no real financial processing. An administrator can set fares and Business capacity through the classic dashboard.
+
 ## Database design
 
 The normalized PostgreSQL schema separates airline network, passenger and employee, reservation and account data. Transactional database rules prevent overbooking, duplicate active bookings and duplicate seat assignments, and guard aircraft capacity changes. Ticket issuance requires a confirmed reservation. The app uses a simplified six-seat row layout (A through F). Primary and foreign keys enforce relationships between the tables. Common personal attributes are stored in Person. Passenger and Employee reference that shared record, and views combine their details for the application. Account stores password hashes and roles, while SignInEvent records successful and unsuccessful sign-in attempts. Guest access codes are hashed in PassengerAccess.

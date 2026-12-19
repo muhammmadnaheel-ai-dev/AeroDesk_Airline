@@ -9,10 +9,10 @@ INSERT INTO Airport (AirportName, City, Country) VALUES
 ('Allama Iqbal International Airport','Lahore','Pakistan'),
 ('Dubai International Airport','Dubai','United Arab Emirates');
 
-INSERT INTO Aircraft (AirlineID, Model, Capacity) VALUES
-(1,'Airbus A320',180),
-(2,'Airbus A321',220),
-(3,'Boeing 777',350);
+INSERT INTO Aircraft (AirlineID, Model, Capacity, BusinessCapacity) VALUES
+(1,'Airbus A320',180,30),
+(2,'Airbus A321',220,36),
+(3,'Boeing 777',350,60);
 
 INSERT INTO Flight (AircraftID, DepartureAirportID, ArrivalAirportID, DepartureTime, ArrivalTime, FlightStatus) VALUES
 (1,1,2,'2027-01-05T08:00:00','2027-01-05T10:00:00','Scheduled'),

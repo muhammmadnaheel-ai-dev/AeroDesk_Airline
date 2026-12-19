@@ -26,7 +26,7 @@ async function request(path, body) {
 
 function goHome(access) {
   const section = /^#(?:overview|Flight|Booking|Ticket|Payment|Airline|Airport|Aircraft|Passenger|Employee)$/.test(location.hash) ? location.hash : "";
-  location.replace("/" + (access.operator ? "?admin=1" : "") + section);
+  location.replace(section && access.operator ? "/dashboard" + section : "/" + access.account.role);
 }
 
 form.onsubmit = async event => {

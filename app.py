@@ -30,11 +30,11 @@ app.config.update(
 TABLES = {
     "Airline": "AirlineID AirlineName Country",
     "Airport": "AirportID AirportName City Country",
-    "Aircraft": "AircraftID AirlineID Model Capacity",
-    "Flight": "FlightID AircraftID DepartureAirportID ArrivalAirportID DepartureTime ArrivalTime FlightStatus StatusNote",
+    "Aircraft": "AircraftID AirlineID Model Capacity BusinessCapacity",
+    "Flight": "FlightID AircraftID DepartureAirportID ArrivalAirportID DepartureTime ArrivalTime FlightStatus StatusNote EconomyFare BusinessFare",
     "Passenger": "PassengerID FullName Email Phone PassportNo",
     "Employee": "EmployeeID FullName Email Phone AirlineID JobTitle Salary",
-    "Booking": "BookingID PassengerID FlightID BookingDate BookingStatus",
+    "Booking": "BookingID PassengerID FlightID BookingDate BookingStatus CabinClass RequestedSeat FareAmount",
     "Ticket": "TicketID BookingID SeatNumber IssueDate",
     "Payment": "PaymentID BookingID Amount PaymentMethod PaymentStatus",
 }
@@ -71,14 +71,14 @@ def signed_in_account():
         return None
     with connect() as con, con.cursor() as cur:
         row = cur.execute("""
-            SELECT a.AccountID, a.Email, a.Role, a.PassengerID, p.FullName
-            FROM Account a LEFT JOIN Person p ON p.PersonID=a.PassengerID
+            SELECT a.AccountID, a.Email, a.Role, a.PassengerID, p.FullName, a.EmployeeID
+            FROM Account a LEFT JOIN Person p ON p.PersonID=COALESCE(a.PassengerID,a.EmployeeID)
             WHERE a.AccountID=%s
         """, (session["account"],)).fetchone()
     if not row:
         session.clear()
         return None
-    return dict(zip(("id", "email", "role", "passengerId", "name"), row))
+    return dict(zip(("id", "email", "role", "passengerId", "name", "employeeId"), row))
 
 
 def operator_signed_in():
@@ -110,7 +110,7 @@ def reject_cross_site_changes():
 
 @app.after_request
 def prevent_authenticated_caching(response):
-    if request.path.startswith("/api/") or request.path in {"/", "/dashboard", "/login", "/register"}:
+    if request.path.startswith("/api/") or request.path in {"/", "/dashboard", "/login", "/register", "/passenger", "/admin", "/employee"}:
         response.headers["Cache-Control"] = "private, no-store"
     return response
 
@@ -165,9 +165,8 @@ def update(cur, table, data, key, rid):
 
 @app.get("/")
 def home():
-    if not signed_in_account():
-        return redirect("/login")
-    return send_from_directory(HERE, "index.html")
+    account = signed_in_account()
+    return redirect("/" + account["role"] if account else "/login")
 
 
 @app.get("/dashboard")
@@ -272,7 +271,7 @@ def admin_panel():
         accounts = cur.execute("""
             SELECT a.Email, COALESCE(p.FullName, 'Administrator'), a.Role, a.CreatedAt,
                    max(e.OccurredAt) FILTER (WHERE e.Successful)
-            FROM Account a LEFT JOIN Person p ON p.PersonID=a.PassengerID
+            FROM Account a LEFT JOIN Person p ON p.PersonID=COALESCE(a.PassengerID,a.EmployeeID)
             LEFT JOIN SignInEvent e ON e.AccountID=a.AccountID
             GROUP BY a.AccountID,p.FullName ORDER BY a.AccountID DESC LIMIT 100
         """).fetchall()
@@ -289,6 +288,151 @@ def admin_panel():
             FROM Payment
         """).fetchone()
     return jsonify(counts=counts, accounts=accounts, events=events, financial=financial)
+
+
+@app.get("/passenger")
+@app.get("/admin")
+@app.get("/employee")
+def role_portal():
+    account = signed_in_account()
+    if not account:
+        return redirect("/login")
+    if request.path != "/" + account["role"]:
+        return redirect("/" + account["role"])
+    return send_from_directory(HERE, "portal.html")
+
+
+@app.get("/api/portal/flights")
+def portal_flights():
+    account = signed_in_account()
+    if not account:
+        return jsonify(error="Sign in to view your portal."), 403
+    with connect() as con, con.cursor() as cur:
+        cur.execute("""
+            SELECT f.FlightID, al.AirlineName, d.City, a.City, f.DepartureTime, f.ArrivalTime,
+                   f.FlightStatus, f.StatusNote, ac.Capacity-ac.BusinessCapacity, ac.BusinessCapacity,
+                   f.EconomyFare, f.BusinessFare,
+                   count(b.BookingID) FILTER (WHERE b.CabinClass='Economy'),
+                   count(b.BookingID) FILTER (WHERE b.CabinClass='Business'),
+                   f.DepartureTime>LOCALTIMESTAMP AND f.FlightStatus IN ('Scheduled','Delayed')
+            FROM Flight f JOIN Aircraft ac USING(AircraftID) JOIN Airline al USING(AirlineID)
+            JOIN Airport d ON d.AirportID=f.DepartureAirportID JOIN Airport a ON a.AirportID=f.ArrivalAirportID
+            LEFT JOIN Booking b ON b.FlightID=f.FlightID AND b.BookingStatus<>'Cancelled'
+            WHERE (%s <> 'employee' OR al.AirlineID=(SELECT AirlineID FROM Employee WHERE EmployeeID=%s))
+            GROUP BY f.FlightID, al.AirlineName, d.City,a.City,ac.Capacity,ac.BusinessCapacity
+            ORDER BY f.DepartureTime DESC
+        """, (account["role"],account["employeeId"]))
+        fields = ("id","airline","origin","destination","departure","arrival","status","note","economyCapacity",
+                  "businessCapacity","economyFare","businessFare","economyReserved","businessReserved","bookable")
+        return jsonify([dict(zip(fields,row)) for row in cur.fetchall()])
+
+
+@app.get("/api/portal/seats/<int:flight>")
+def portal_seats(flight):
+    account = signed_in_account()
+    if not account or account["role"] not in ("passenger","admin"):
+        return jsonify(error="Passenger or admin sign-in required."),403
+    with connect() as con, con.cursor() as cur:
+        aircraft = cur.execute("SELECT Capacity,BusinessCapacity FROM Flight JOIN Aircraft USING(AircraftID) WHERE FlightID=%s",(flight,)).fetchone()
+        if not aircraft:
+            return jsonify(error="Flight not found."),404
+        occupied = {seat for row in cur.execute("""
+            SELECT b.RequestedSeat,t.SeatNumber FROM Booking b LEFT JOIN Ticket t USING(BookingID)
+            WHERE b.FlightID=%s AND b.BookingStatus<>'Cancelled'
+        """,(flight,)) for seat in row if seat}
+    capacity,business = aircraft
+    seats = []
+    for i in range(min(capacity,59994)):
+        seat = f"{i//6+1}{'ABCDEF'[i%6]}"
+        seats.append(dict(seat=seat,cabin="Economy" if i<capacity-business else "Business",available=seat not in occupied))
+    return jsonify(seats)
+
+
+@app.post("/api/portal/payment/<int:booking>")
+def submit_portal_payment(booking):
+    account = signed_in_account()
+    if not account or account["role"]!="passenger":
+        return jsonify(error="Passenger sign-in required."),403
+    body=request.get_json(silent=True) or {}
+    method=body.get("method")
+    if method not in ("Cash","Card","Bank Transfer"):
+        return jsonify(error="Choose a payment method."),400
+    with connect() as con, con.cursor() as cur:
+        cur.execute("SELECT pg_advisory_xact_lock(621314)")
+        row=cur.execute("""
+           SELECT COALESCE(b.FareAmount,CASE WHEN b.CabinClass='Business' THEN f.BusinessFare ELSE f.EconomyFare END)
+           FROM Booking b JOIN Flight f USING(FlightID) WHERE b.BookingID=%s AND b.PassengerID=%s
+           AND b.BookingStatus='Pending' AND f.FlightStatus IN ('Scheduled','Delayed') AND f.DepartureTime>LOCALTIMESTAMP
+           FOR UPDATE OF b
+        """,(booking,account["passengerId"])).fetchone()
+        if not row:
+            return jsonify(error="This booking cannot accept payment."),409
+        cur.execute("UPDATE Booking SET FareAmount=COALESCE(FareAmount,%s) WHERE BookingID=%s",(row[0],booking))
+        cur.execute("""INSERT INTO Payment(BookingID,Amount,PaymentMethod,PaymentStatus)
+                       VALUES (%s,%s,%s,'Pending') ON CONFLICT (BookingID) DO NOTHING""",(booking,row[0],method))
+    return jsonify(ok=True)
+
+
+@app.get("/api/portal/admin")
+def portal_admin_records():
+    if not operator_signed_in():
+        return operator_required()
+    with connect() as con, con.cursor() as cur:
+        rows=cur.execute("""
+          SELECT b.BookingID,p.FullName,b.FlightID,b.CabinClass,b.RequestedSeat,b.BookingStatus,
+                 pay.Amount,pay.PaymentStatus,t.SeatNumber,t.TicketID
+          FROM Booking b JOIN Person p ON p.PersonID=b.PassengerID
+          LEFT JOIN Payment pay USING(BookingID) LEFT JOIN Ticket t USING(BookingID)
+          ORDER BY b.BookingID DESC
+        """).fetchall()
+        employees=cur.execute("""SELECT e.EmployeeID,p.FullName,p.Email,e.JobTitle,a.AccountID
+          FROM Employee e JOIN Person p ON p.PersonID=e.EmployeeID LEFT JOIN Account a ON a.EmployeeID=e.EmployeeID
+          ORDER BY p.FullName""").fetchall()
+    keys=("id","name","flight","cabin","requestedSeat","status","amount","payment","seat","ticket")
+    return jsonify(bookings=[dict(zip(keys,r)) for r in rows], employees=employees)
+
+
+@app.post("/api/portal/confirm/<int:booking>")
+def confirm_portal_booking(booking):
+    if not operator_signed_in():
+        return operator_required()
+    body=request.get_json(silent=True) or {}
+    seat=body.get("seat","")
+    if not isinstance(seat,str) or not re.fullmatch(r"[1-9][0-9]{0,3}[A-F]",seat):
+        return jsonify(error="Enter an available seat number."),400
+    with connect() as con, con.cursor() as cur:
+        cur.execute("SELECT pg_advisory_xact_lock(621314)")
+        row=cur.execute("""SELECT b.BookingStatus,p.PaymentStatus,t.TicketID
+         FROM Booking b JOIN Flight f USING(FlightID) LEFT JOIN Payment p USING(BookingID)
+         LEFT JOIN Ticket t USING(BookingID) WHERE b.BookingID=%s AND f.FlightStatus IN ('Scheduled','Delayed')
+         AND f.DepartureTime>LOCALTIMESTAMP FOR UPDATE OF b""",(booking,)).fetchone()
+        if not row or row[0]=="Cancelled" or row[1] not in ("Pending","Paid"):
+            return jsonify(error="An active reservation and payment request are required."),409
+        if row[2]:
+            cur.execute("UPDATE Payment SET PaymentStatus='Paid' WHERE BookingID=%s",(booking,))
+            return jsonify(ok=True,ticket=row[2])
+        cur.execute("UPDATE Booking SET RequestedSeat=%s,BookingStatus='Confirmed' WHERE BookingID=%s",(seat,booking))
+        ticket=insert(cur,"Ticket",{"BookingID":booking,"SeatNumber":seat},"TicketID")
+        cur.execute("UPDATE Payment SET PaymentStatus='Paid' WHERE BookingID=%s",(booking,))
+    return jsonify(ok=True,ticket=ticket)
+
+
+@app.post("/api/portal/employee/<int:employee>")
+def provision_employee(employee):
+    if not operator_signed_in():
+        return operator_required()
+    body=request.get_json(silent=True) or {}
+    password=body.get("password")
+    if not isinstance(password,str) or not 8<=len(password)<=128:
+        return jsonify(error="Choose a password of 8 to 128 characters."),400
+    with connect() as con, con.cursor() as cur:
+        row=cur.execute("SELECT lower(Email) FROM Employee e JOIN Person p ON e.EmployeeID=p.PersonID WHERE EmployeeID=%s",(employee,)).fetchone()
+        if not row or not valid_email(row[0]):
+            return jsonify(error="Employee needs a valid email."),400
+        cur.execute("""INSERT INTO Account(Email,PasswordHash,Role,EmployeeID) VALUES (%s,%s,'employee',%s)
+             ON CONFLICT(EmployeeID) DO UPDATE SET PasswordHash=EXCLUDED.PasswordHash""",
+             (row[0],generate_password_hash(password),employee))
+    return jsonify(ok=True)
 
 
 @app.get("/login")
@@ -361,7 +505,7 @@ def seat_map(booking_id):
         return jsonify(error="Booking not found."), 404
     with connect() as con, con.cursor() as cur:
         record = cur.execute("""
-            SELECT b.FlightID, b.BookingStatus, ac.Capacity
+            SELECT b.FlightID, b.BookingStatus, ac.Capacity, ac.BusinessCapacity,b.CabinClass,b.RequestedSeat
             FROM Booking b JOIN Flight f USING (FlightID) JOIN Aircraft ac USING (AircraftID)
             WHERE b.BookingID=%s
         """, (booking_id,)).fetchone()
@@ -370,13 +514,13 @@ def seat_map(booking_id):
         if record[1] != "Confirmed":
             return jsonify(error="Confirm the booking before assigning a seat."), 409
         occupied = cur.execute("""
-            SELECT t.SeatNumber FROM Ticket t JOIN Booking b USING (BookingID)
+            SELECT b.RequestedSeat,t.SeatNumber FROM Booking b LEFT JOIN Ticket t USING (BookingID)
             WHERE b.FlightID=%s AND b.BookingID<>%s AND b.BookingStatus <> 'Cancelled'
         """, (record[0], booking_id)).fetchall()
-    occupied = {seat for (seat,) in occupied}
+    occupied = {seat for row in occupied for seat in row if seat}
     # This demo uses six seats per row, A to F, for each aircraft model.
     seats = [f"{i // 6 + 1}{'ABCDEF'[i % 6]}" for i in range(min(record[2], 59994))]
-    return jsonify(seats=[{"seat": seat, "available": seat not in occupied} for seat in seats])
+    return jsonify(seats=[{"seat": seat, "available": seat not in occupied and (not record[5] or seat == record[5]) and ((i >= record[2]-record[3]) == (record[4]=="Business"))} for i,seat in enumerate(seats)])
 
 
 def guest_passenger_id(cur, email, code):
@@ -417,7 +561,7 @@ def my_bookings():
         rows = cur.execute("""
             SELECT b.BookingID, b.BookingDate, b.BookingStatus, f.FlightID,
                    al.AirlineName, d.City, a.City, f.DepartureTime, f.ArrivalTime,
-                   f.FlightStatus, t.SeatNumber, p.PaymentStatus, p.Amount, t.TicketID, p.PaymentMethod, f.StatusNote,
+                   f.FlightStatus, t.SeatNumber, p.PaymentStatus, p.Amount, t.TicketID, p.PaymentMethod, f.StatusNote, b.CabinClass, b.RequestedSeat, b.FareAmount,
                    (b.BookingStatus = 'Pending' AND t.TicketID IS NULL AND p.PaymentID IS NULL
                     AND f.DepartureTime > LOCALTIMESTAMP AND f.FlightStatus IN ('Scheduled','Delayed'))
             FROM Booking b JOIN Flight f USING (FlightID)
@@ -428,7 +572,7 @@ def my_bookings():
             WHERE b.PassengerID=%s ORDER BY f.DepartureTime DESC, b.BookingID DESC
         """, (passenger_id,)).fetchall()
     columns = ("id", "date", "status", "flight", "airline", "from", "to", "departure",
-               "arrival", "flightStatus", "seat", "paymentStatus", "amount", "ticketId", "paymentMethod", "statusNote", "canCancel")
+               "arrival", "flightStatus", "seat", "paymentStatus", "amount", "ticketId", "paymentMethod", "statusNote", "cabin", "requestedSeat", "fare", "canCancel")
     bookings = [
         dict(zip(columns, [str(value) if value is not None else None for value in row[:-1]] + [row[-1]]))
         for row in rows
@@ -487,6 +631,10 @@ def guest_booking():
     email = values["email"].lower()
     code = values["accessCode"]
     flight = body.get("flight")
+    cabin = body.get("cabin", "Economy")
+    seat = body.get("seat", "")
+    if cabin not in ("Economy", "Business") or not isinstance(seat, str) or (seat and not re.fullmatch(r"[1-9][0-9]{0,3}[A-F]", seat)):
+        return jsonify(error="Choose a valid cabin and seat."), 400
     if (passenger_id is None and not valid_email(email)) or not isinstance(flight, str) or not re.fullmatch(r"[1-9][0-9]{0,9}", flight) or int(flight) > 2147483647:
         return jsonify(error="Choose a flight and enter a valid email address."), 400
     if passenger_id is None and not code and not all(values[field] for field in ("name", "phone", "passport")):
@@ -495,7 +643,7 @@ def guest_booking():
     with connect() as con, con.cursor() as cur:
         cur.execute("SELECT pg_advisory_xact_lock(621314)")
         available = cur.execute("""
-            SELECT ac.Capacity FROM Flight f JOIN Aircraft ac USING (AircraftID)
+            SELECT ac.Capacity, f.EconomyFare, f.BusinessFare FROM Flight f JOIN Aircraft ac USING (AircraftID)
             WHERE f.FlightID=%s AND f.DepartureTime > LOCALTIMESTAMP
                 AND f.FlightStatus IN ('Scheduled','Delayed') FOR UPDATE OF f
         """, (int(flight),)).fetchone()
@@ -529,7 +677,7 @@ def guest_booking():
         """, (passenger_id, int(flight))).fetchone()
         if existing:
             return jsonify(error="You already have an active booking for this flight."), 409
-        booking_id = insert(cur, "Booking", {"PassengerID": passenger_id, "FlightID": int(flight)}, "BookingID")
+        booking_id = insert(cur, "Booking", {"PassengerID": passenger_id, "FlightID": int(flight), "CabinClass": cabin, "RequestedSeat": seat, "FareAmount": available[1 if cabin == "Economy" else 2]}, "BookingID")
     result = {"id": booking_id, "status": "Pending"}
     if code and not values["accessCode"]:
         result["accessCode"] = code
@@ -600,7 +748,7 @@ def crud(table, rid=None):
             column: value.strip() if isinstance(value, str) else value
             for column, value in body.items() if column in cols[1:]
         }
-        data = {column: value for column, value in data.items() if value != "" or column == "StatusNote"}
+        data = {column: value for column, value in data.items() if value != "" or column in {"StatusNote", "RequestedSeat"}}
         person = {column: data.pop(column) for column in PERSON & data.keys()} if table in SUBTYPES else {}
         if request.method == "POST":
             if table in SUBTYPES:
