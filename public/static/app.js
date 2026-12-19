@@ -324,7 +324,7 @@ function updateOperatorLabel(access) {
   $("account-name").hidden = !currentAccount;
   $("account-name").textContent = currentAccount?.name || currentAccount?.email || "";
   if (isOperator && new URLSearchParams(location.search).get("admin") === "1") {
-    window.history.replaceState({}, "", "/" + location.hash);
+    window.history.replaceState({}, "", "/dashboard" + location.hash);
     openAdminPanel();
   }
 }

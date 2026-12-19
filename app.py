@@ -110,7 +110,7 @@ def reject_cross_site_changes():
 
 @app.after_request
 def prevent_authenticated_caching(response):
-    if request.path.startswith("/api/") or request.path in {"/", "/dashboard", "/login", "/register", "/passenger", "/admin", "/employee"}:
+    if request.path.startswith("/api/") or request.path in {"/", "/dashboard", "/login", "/register", "/passenger", "/admin", "/employee", "/flights"}:
         response.headers["Cache-Control"] = "private, no-store"
     return response
 
@@ -171,7 +171,20 @@ def home():
 
 @app.get("/dashboard")
 def dashboard():
+    account = signed_in_account()
+    if not account:
+        return redirect("/flights")
+    if account["role"] != "admin":
+        return redirect("/" + account["role"])
     return send_from_directory(HERE, "index.html")
+
+
+@app.get("/flights")
+def public_flights():
+    account = signed_in_account()
+    if account:
+        return redirect("/" + account["role"])
+    return send_from_directory(HERE, "portal.html")
 
 
 @app.get("/favicon.ico")
@@ -305,8 +318,8 @@ def role_portal():
 @app.get("/api/portal/flights")
 def portal_flights():
     account = signed_in_account()
-    if not account:
-        return jsonify(error="Sign in to view your portal."), 403
+    role = account["role"] if account else "guest"
+    employee_id = account["employeeId"] if account else None
     with connect() as con, con.cursor() as cur:
         cur.execute("""
             SELECT f.FlightID, al.AirlineName, d.City, a.City, f.DepartureTime, f.ArrivalTime,
@@ -321,10 +334,16 @@ def portal_flights():
             WHERE (%s <> 'employee' OR al.AirlineID=(SELECT AirlineID FROM Employee WHERE EmployeeID=%s))
             GROUP BY f.FlightID, al.AirlineName, d.City,a.City,ac.Capacity,ac.BusinessCapacity
             ORDER BY f.DepartureTime DESC
-        """, (account["role"],account["employeeId"]))
+        """, (role,employee_id))
         fields = ("id","airline","origin","destination","departure","arrival","status","note","economyCapacity",
                   "businessCapacity","economyFare","businessFare","economyReserved","businessReserved","bookable")
-        return jsonify([dict(zip(fields,row)) for row in cur.fetchall()])
+        flights = []
+        for row in cur.fetchall():
+            flight = dict(zip(fields, row))
+            for field in ("departure", "arrival"):
+                flight[field] = flight[field].isoformat()
+            flights.append(flight)
+        return jsonify(flights)
 
 
 @app.get("/api/portal/seats/<int:flight>")

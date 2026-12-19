@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>AeroDesk | Airline operations</title>
+  <title>AeroDesk | Administrator records</title>
   <link rel="icon" type="image/x-icon" href="/favicon.ico">
   <link rel="stylesheet" href="/static/app.css">
   <script defer src="/static/app.js"></script>
@@ -12,14 +12,14 @@
   <a class="skip" href="#main">Skip to content</a>
   <div class="layout">
     <aside class="sidebar" id="sidebar">
-      <a class="brand" href="#overview"><span class="brand-mark" aria-hidden="true">✈</span><span>AeroDesk<small>Airline operations</small></span></a>
-      <nav id="nav" aria-label="Workspace"></nav>
+      <a class="brand" href="/admin"><span class="brand-mark" aria-hidden="true">✈</span><span>AeroDesk<small>Administrator portal</small></span></a>
+      <a class="nav-link" href="/admin">← Operations dashboard</a><nav id="nav" aria-label="Administration records"></nav>
       <button class="sidebar-help" data-chat>Flight assistant <span aria-hidden="true">↗</span></button>
     </aside>
     <div class="workspace">
       <header class="topbar">
         <button id="menu" class="quiet menu" type="button" aria-controls="sidebar" aria-expanded="false">☰ <span class="sr">Menu</span></button>
-        <span>Operations <span class="crumb">/</span> <strong id="breadcrumb">Overview</strong></span>
+        <span>Administration <span class="crumb">/</span> <strong id="breadcrumb">Overview</strong></span>
                 <div class="account-actions">
           <span id="account-name" hidden></span>
           <button id="admin-link" class="quiet" type="button" hidden>Admin panel</button>
@@ -30,7 +30,7 @@
       <main id="main">
         <div class="page-head">
           <div><h1 id="title" tabindex="-1">Operations overview</h1><p id="description">Monitor your network and manage daily airline operations.</p></div>
-          <div class="page-actions"><button class="quiet" data-trips>My bookings</button><button class="primary" data-book>Book a flight</button><button id="add" class="primary" hidden>+ Add record</button></div>
+          <div class="page-actions"><button id="add" class="primary" hidden>+ Add record</button></div>
         </div>
         <div id="overview">
           <section class="hero" aria-labelledby="hero-title">

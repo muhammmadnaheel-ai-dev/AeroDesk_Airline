@@ -14,7 +14,7 @@ A university database project with a responsive airline operations dashboard, pa
 | Track flight, ticket and payment status | Allocate available seats, issue tickets and monitor payments and revenue |
 | Cancel eligible pending reservations | View registered accounts and recent sign-in audit history |
 
-The live site opens with the sign-in page. Visitors may choose Explore flights without an account to open the public dashboard, which displays flight schedules, status notes, full or unavailable flights, network summaries and weather forecasts. Administrators can check current city weather for both airports before recording a schedule or flight-status change. Forecasts are informative and do not automatically make aviation decisions. The flight assistant supports quick answers, city forecasts and OpenRouter-powered admin questions.
+The live site opens with the sign-in page. Visitors may choose Explore flights without an account to browse the public travel portal, which displays flight schedules, cabin availability, status notes and weather forecasts. After sign-in, passengers, employees and administrators are directed to their own portal. The administrative records dashboard is accessible only to administrators. Administrators can check current city weather for both airports before recording a schedule or flight-status change. Forecasts are informative and do not automatically make aviation decisions. The flight assistant supports quick answers, city forecasts and OpenRouter-powered admin questions.
 
 ### Role-based portals
 
