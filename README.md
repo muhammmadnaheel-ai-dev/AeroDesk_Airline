@@ -1,62 +1,241 @@
-# AeroDesk — Airline Management System
+# AeroDesk | Airline Management System
 
-A university database project with a responsive airline operations dashboard, passenger self-service and administrator controls. Built using Flask, Neon PostgreSQL, OpenRouter, Open-Meteo and Vercel.
+AeroDesk is a university database management system project for managing airline operations, passenger reservations, tickets, payments and employee access. It combines a responsive web interface with a normalized Neon PostgreSQL database, an OpenRouter flight assistant and live weather forecasts.
 
-**[Visit the live application](https://aero-desk-airline.vercel.app)** · [Source code](https://github.com/muhammmadnaheel-ai-dev/AeroDesk_Airline)
+## Application links
+
+| Resource | Link |
+| --- | --- |
+| Live application | [aero-desk-airline.vercel.app](https://aero-desk-airline.vercel.app) |
+| Run locally | [http://127.0.0.1:5000](http://127.0.0.1:5000) |
+| GitHub repository | [AeroDesk_Airline](https://github.com/muhammmadnaheel-ai-dev/AeroDesk_Airline) |
+| Cloud database | [Neon Console](https://console.neon.tech) |
+| Deployment | [Vercel Dashboard](https://vercel.com/dashboard) |
+| AI provider | [OpenRouter](https://openrouter.ai) |
+| Weather data | [Open-Meteo](https://open-meteo.com) |
+
+The local URL becomes available after starting the Flask server on your computer. The live application is hosted online and can be opened directly.
 
 ## Features
 
-| Passenger portal | Administration |
+### Passenger portal
+
+- Create an account and sign in securely.
+- Browse registered airlines and search flights by airline, route and date.
+- Compare Economy and Business fares and available seats.
+- Select a seat, create a reservation and submit a demo payment.
+- View booking confirmations, payment status and printable electronic tickets.
+- Cancel eligible pending reservations and check flight disruption notices.
+- View current weather and three-day forecasts.
+
+### Administrator portal
+
+- Manage airlines, airports, aircraft, flights, passengers, employees, bookings, tickets and payments through CRUD operations.
+- Publish flights with their airline, aircraft, route, departure and arrival times, cabin capacities and fares.
+- Confirm reservations, approve demo payments and issue tickets in a connected workflow.
+- Manage flight delays, cancellations, status notes and seat availability.
+- Create employee accounts and review registered users and recent sign-in activity.
+
+### Employee portal
+
+- Sign in using credentials created by an administrator.
+- View the assigned airline's flight schedule, available seats and operational notices.
+- Check destination weather.
+
+### Additional capabilities
+
+- Role-based access with separate passenger, administrator and employee interfaces.
+- Mobile-responsive flight search, booking forms and administration tables.
+- Automatic updates to passenger flight availability and reservation status.
+- OpenRouter-powered administrator assistant, quick help answers and Open-Meteo forecasts.
+
+## Run AeroDesk locally
+
+### Prerequisites
+
+- Python 3.10 or newer
+- Git
+- A Neon PostgreSQL database
+- An OpenRouter API key for AI-generated assistant responses
+
+### 1. Clone the repository
+
+```bash
+git clone https://github.com/muhammmadnaheel-ai-dev/AeroDesk_Airline.git
+cd AeroDesk_Airline
+```
+
+### 2. Install dependencies
+
+On Windows (PowerShell):
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+```
+
+On macOS or Linux:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+```
+
+### 3. Configure environment variables
+
+Copy the example environment file.
+
+```powershell
+Copy-Item .env.example .env
+```
+
+On macOS or Linux, use `cp .env.example .env`.
+
+Open `.env` and enter your own credentials.
+
+```dotenv
+DATABASE_URL=your_neon_pooled_connection_string
+DIRECT_DATABASE_URL=your_neon_direct_connection_string
+OPENROUTER_API_KEY=your_openrouter_api_key
+OPENROUTER_MODEL=openrouter/free
+SESSION_SECRET=your_generated_session_secret
+```
+
+| Variable | Purpose |
 | --- | --- |
-| Register and sign in with email and password | Role-protected administrator sign-in |
-| Search routes, departure dates and available seats | Create, read, update and delete operational records |
-| Book flights and view personal reservations | Manage airline schedules, delays, cancellations and status notes |
-| Track flight, ticket and payment status | Allocate available seats, issue tickets and monitor payments and revenue |
-| Cancel eligible pending reservations | View registered accounts and recent sign-in audit history |
+| `DATABASE_URL` | Required PostgreSQL connection string used by Flask. |
+| `DIRECT_DATABASE_URL` | Optional direct connection for database administration. |
+| `OPENROUTER_API_KEY` | Enables OpenRouter-generated assistant responses. |
+| `OPENROUTER_MODEL` | Optional AI model selection. |
+| `SESSION_SECRET` | Private key used to sign login sessions. |
 
-The live site opens with the sign-in page. Visitors may choose Explore flights without an account to browse the public travel portal, which displays flight schedules, cabin availability, status notes and weather forecasts. After sign-in, passengers, employees and administrators are directed to their own portal. The administrative records dashboard is accessible only to administrators. Administrators can check current city weather for both airports before recording a schedule or flight-status change. Forecasts are informative and do not automatically make aviation decisions. The flight assistant supports quick answers, city forecasts and OpenRouter-powered admin questions.
+Generate a session secret with:
 
-### Role-based portals
+```bash
+python -c "import secrets; print(secrets.token_hex(32))"
+```
 
-- **Passenger** — search flights, check Economy and Business capacity, select seats, submit demo payments, view booking status and electronic tickets.
-- **Administrator** — manage cabin capacities and fares, update flight schedules and weather disruption notes, approve payments and issue tickets in one transaction, manage employee login access, and review accounts and sign-in activity.
-- **Employee** — sign in with administrator-created credentials and view the assigned airline’s flight schedule.
+Keep the `.env` file, API keys and database credentials private.
 
-New airlines appear immediately in the public airline directory, even before their first flight is scheduled. From the administrator's Airline records, choose **Schedule flight**, select or create aircraft for that carrier, choose two airports, set departure and arrival times and cabin fares, and publish the flight. Available flights then appear in flight search and bookings. Booking, payment and ticket administration displays the associated airline and route rather than an isolated record number. Open passenger pages refresh on focus and check for updates periodically.
+### 4. Set up Neon PostgreSQL
 
-Seat holds and cabin capacities are enforced in PostgreSQL. Payment submission is a simulation, with no real financial processing. An administrator can set fares and Business capacity through the classic dashboard.
+1. Open [Neon Console](https://console.neon.tech) and create a PostgreSQL project and database.
+2. Copy the database connection strings into `.env`.
+3. For a new database, open the SQL Editor, select the database and execute [postgres.sql](postgres.sql).
+4. Optionally execute [demo.sql](demo.sql) to populate the database with sample records.
+
+For an existing AeroDesk database, apply only the outstanding [schema migrations](migrations/) in numerical order.
+
+To create an initial administrator account for your own database, run the following command with the virtual environment activated. Enter your chosen email and password when prompted.
+
+```bash
+python -c "from app import connect; from getpass import getpass; from werkzeug.security import generate_password_hash; email=input('Admin email: ').strip().lower(); password=getpass('Admin password: '); con=connect(); con.execute('INSERT INTO Account (Email, PasswordHash, Role) VALUES (%s, %s, %s)', (email, generate_password_hash(password), 'admin')); con.commit(); con.close()"
+```
+
+Use a unique administrator email and a strong password. Passenger accounts can be created through the application's registration page.
+
+### 5. Start the application
+
+```bash
+python app.py
+```
+
+Open **[http://127.0.0.1:5000](http://127.0.0.1:5000)** in your browser.
+
+## Booking workflow
+
+1. Sign in as an administrator and open **Airlines → Add airline**.
+2. Choose **Schedule flight**, select or create an aircraft, select the airports, enter future flight timings and cabin fares, and publish the flight.
+3. Sign in as a passenger, search for the flight, choose a cabin and reserve an available seat.
+4. Open **My bookings** and submit a demo payment.
+5. Sign in as an administrator and select **Confirm & issue** in the reservation queue.
+6. The passenger receives a confirmed reservation and can view the electronic ticket.
 
 ## Database design
 
-The normalized PostgreSQL schema separates airline network, passenger and employee, reservation and account data. Transactional database rules prevent overbooking, duplicate active bookings and duplicate seat assignments, and guard aircraft capacity changes. Ticket issuance requires a confirmed reservation. The app uses a simplified six-seat row layout (A through F). Primary and foreign keys enforce relationships between the tables. Common personal attributes are stored in Person. Passenger and Employee reference that shared record, and views combine their details for the application. Account stores password hashes and roles, while SignInEvent records successful and unsuccessful sign-in attempts. Guest access codes are hashed in PassengerAccess.
+AeroDesk uses a normalized relational schema. Person is the common entity for Passenger and Employee. Flights link aircraft to departure and arrival airports, while bookings connect passengers to flights. Tickets and payments reference their associated bookings.
+
+| Table | Purpose |
+| --- | --- |
+| Airline | Airline name and country |
+| Airport | Airport location and country |
+| Aircraft | Airline, aircraft model and cabin capacity |
+| Flight | Route, schedule, status and cabin fares |
+| Person | Shared passenger and employee information |
+| Passenger | Passenger identification |
+| Employee | Airline assignment and job information |
+| Booking | Reservation, cabin and requested seat |
+| Ticket | Issued ticket and seat assignment |
+| Payment | Payment amount, method and status |
+| Account | Email, password hash and user role |
+| SignInEvent | Login activity and audit history |
+| PassengerAccess | Hashed guest booking access codes |
+
+PostgreSQL constraints and transactional rules enforce primary and foreign keys, unique seat assignments, cabin capacity and valid booking transitions.
+
+### View database records
+
+In the Neon SQL Editor, select the AeroDesk database and execute individual queries such as:
+
+```sql
+SELECT * FROM Airline;
+SELECT * FROM Flight;
+SELECT * FROM Booking;
+SELECT * FROM Payment;
+SELECT * FROM Ticket;
+```
+
+View linked reservations, airlines, payments and tickets with:
+
+```sql
+SELECT
+    al.AirlineName,
+    p.FullName AS Passenger,
+    b.BookingID,
+    b.CabinClass,
+    b.BookingStatus,
+    t.SeatNumber,
+    t.TicketID,
+    pay.Amount,
+    pay.PaymentStatus
+FROM Booking b
+JOIN Passenger ps USING (PassengerID)
+JOIN Person p ON p.PersonID = ps.PassengerID
+JOIN Flight f USING (FlightID)
+JOIN Aircraft ac USING (AircraftID)
+JOIN Airline al USING (AirlineID)
+LEFT JOIN Ticket t USING (BookingID)
+LEFT JOIN Payment pay USING (BookingID);
+```
+
+### Database documentation
 
 - [PostgreSQL schema](postgres.sql)
 - [Database design and ER diagram](REPORT.md)
 - [Sample records](demo.sql)
-- [Schema migrations](migrations/)
-
-## Deployment
-
-The application is hosted on Vercel and uses a Neon PostgreSQL database. Production environment variables are configured in the Vercel project settings.
-
-| Variable | Purpose |
-| --- | --- |
-| `DATABASE_URL` | Pooled Neon PostgreSQL connection string |
-| `SESSION_SECRET` | Private signing key for authenticated sessions |
-| `OPENROUTER_API_KEY` | Server-side OpenRouter credential |
-| `OPENROUTER_MODEL` | Optional model override; defaults to `openrouter/free` |
-
-Install the dependencies from `requirements.txt`. For a fresh database, apply `postgres.sql`, then optionally `demo.sql`. For an existing database, apply the migrations in order when needed. An administrator account is provisioned separately with a password hash.
+- [Database migrations](migrations/)
 
 ## Technology stack
 
-- **Frontend:** HTML, CSS and JavaScript
-- **Backend:** Python and Flask
-- **Database:** Neon PostgreSQL with psycopg
-- **AI assistant:** OpenRouter
-- **Weather:** [Open-Meteo](https://open-meteo.com/)
-- **Hosting:** Vercel
+| Layer | Technology |
+| --- | --- |
+| Frontend | HTML5, CSS3, JavaScript |
+| Backend | Python, Flask |
+| Database | Neon PostgreSQL, psycopg |
+| Authentication | Flask sessions, hashed passwords, role-based authorization |
+| AI assistant | OpenRouter |
+| Weather forecasts | Open-Meteo |
+| Hosting and deployment | Vercel |
+| Version control | Git and GitHub |
 
-AeroDesk models the workflow of an airline management system for educational use. Use fictional passenger details. It does not issue real airline tickets or collect payments.
+## Online deployment
 
-Hero photograph by Hieu, [Unsplash](https://unsplash.com/photos/airplane-wing-with-sunrise-over-clouds-vaoKLg5kcR8).
+The production site runs on Vercel and connects to Neon PostgreSQL. To deploy a copy, import the GitHub repository into Vercel, configure the environment variables above in the project settings and deploy the application.
+
+## Academic use
+
+AeroDesk demonstrates database normalization, relational queries, CRUD operations, booking transactions, authentication and full-stack web development. The ticket and payment workflows are simulations intended for educational use.
+
+Hero photograph by Hieu via [Unsplash](https://unsplash.com/photos/airplane-wing-with-sunrise-over-clouds-vaoKLg5kcR8).
