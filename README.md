@@ -22,6 +22,8 @@ The live site opens with the sign-in page. Visitors may choose Explore flights w
 - **Administrator** — manage cabin capacities and fares, update flight schedules and weather disruption notes, approve payments and issue tickets in one transaction, manage employee login access, and review accounts and sign-in activity.
 - **Employee** — sign in with administrator-created credentials and view the assigned airline’s flight schedule.
 
+New airlines appear immediately in the public airline directory, even before their first flight is scheduled. From the administrator's Airline records, choose **Schedule flight**, select or create aircraft for that carrier, choose two airports, set departure and arrival times and cabin fares, and publish the flight. Available flights then appear in flight search and bookings. Booking, payment and ticket administration displays the associated airline and route rather than an isolated record number. Open passenger pages refresh on focus and check for updates periodically.
+
 Seat holds and cabin capacities are enforced in PostgreSQL. Payment submission is a simulation, with no real financial processing. An administrator can set fares and Business capacity through the classic dashboard.
 
 ## Database design

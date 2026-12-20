@@ -169,10 +169,15 @@ async function loadOverview(version) {
   }
 }
 
-function describeReference(type, row) {
-  if (type === "Aircraft") return row[2] + " · #" + row[0];
-  if (type === "Flight") return "Flight #" + row[0] + " · " + dateText(row[4]);
-  if (type === "Booking") return "Booking #" + row[0] + " · Flight #" + row[2];
+function describeReference(type, row, network, flightRows) {
+  const airline = network.airlines.find(a => String(a.id) === row[1]);
+  if (type === "Aircraft") return (airline ? airline.name + " · " : "") + row[2] + " · #" + row[0];
+  if (type === "Flight" || type === "Booking") {
+    const id = type === "Flight" ? row[0] : row[2];
+    const f = flightRows.find(f => String(f.id) === id);
+    const info = f ? f.airline + " · " + f.origin + " → " + f.destination + " · " + dateText(f.departure) : "Flight #" + id;
+    return type === "Flight" ? "#" + id + " · " + info : "Booking #" + row[0] + " · " + info + " · " + row[4];
+  }
   return row[1] + " · #" + row[0];
 }
 
@@ -213,6 +218,10 @@ function renderRows(context) {
     const remove = node("button", "Delete", actions, "quiet");
     remove.setAttribute("aria-label", "Delete " + type + " " + row[0]);
     remove.onclick = () => openDelete(type, row[0]);
+    if (type === "Airline") {
+      const schedule = node("a", "Schedule flight", actions, "quiet");
+      schedule.href = "/admin?airline=" + encodeURIComponent(row[0]) + "#publish";
+    }
   }
 }
 
@@ -235,16 +244,20 @@ async function loadRecords(type, version) {
     }
     const fields = (summary ? columns : columns.slice(1)).filter(field => references[field]);
     const related = [...new Set(fields.map(field => references[field]))];
-    const lists = await Promise.all(related.map(key => api("/api/" + key)));
+    const [lists, network, flightRows] = await Promise.all([
+      Promise.all(related.map(key => api("/api/" + key))),
+      related.includes("Aircraft") ? api("/api/portal/network") : Promise.resolve({airlines: []}),
+      related.some(key => key === "Flight" || key === "Booking") ? api("/api/portal/flights") : Promise.resolve([])
+    ]);
     if (version !== viewVersion) return;
     const links = Object.fromEntries(fields.map(field => {
       const target = references[field];
-      const options = lists[related.indexOf(target)].map(row => [row[0], describeReference(target, row)]);
+      const options = lists[related.indexOf(target)].map(row => [row[0], describeReference(target, row, network, flightRows)]);
       return [field, new Map(options)];
     }));
     const airportRows = lists[related.indexOf("Airport")] || [];
     const airportCities = new Map(airportRows.map(row => [row[0], row[2] + ", " + row[3]]));
-    const context = { type, columns, rows, links, editable: isOperator, airportCities };
+    const context = { type, columns, rows, links, editable: isOperator, airportCities, flightRows, relatedRows: Object.fromEntries(related.map((name, i) => [name, lists[i]])) };
     $("add").onclick = () => openEditor(context);
     $("add").disabled = !isOperator;
     $("search").disabled = false;
@@ -329,7 +342,7 @@ function updateOperatorLabel(access) {
   }
 }
 
-function openEditor({type, columns, links, airportCities}, row) {
+function openEditor({type, columns, links, airportCities, flightRows, relatedRows, rows}, row) {
   activeEdit = { type, id: row?.[0] };
   $("editor-title").textContent = (row ? "Edit " : "Add ") + type.toLowerCase();
   $("fields").replaceChildren();
@@ -339,16 +352,32 @@ function openEditor({type, columns, links, airportCities}, row) {
     const current = row?.[index + 1] ?? "";
     const caption = node("label", references[field] && !field.includes("Airport") ? references[field] : label(field), $("fields"));
     const isSeat = type === "Ticket" && field === "SeatNumber";
-    const options = isSeat ? [] : links[field] ?? choices[field]?.map(value => [value, value]);
+    let options = isSeat ? [] : links[field] ?? choices[field]?.map(value => [value, value]);
+    if (!row && field === "BookingID" && (type === "Ticket" || type === "Payment")) {
+      const alreadyLinked = new Set(rows.map(record => record[1]));
+      const eligible = new Set(relatedRows.Booking.filter(b =>
+        !alreadyLinked.has(b[0]) && (type === "Ticket" ? b[4] === "Confirmed" : b[4] !== "Cancelled")
+      ).map(b => b[0]));
+      options = [...options].filter(([id]) => eligible.has(id));
+    }
+    if (!row && type === "Booking" && field === "FlightID") {
+      const available = new Set(flightRows.filter(f => f.bookable &&
+        (f.economyCapacity>f.economyReserved || f.businessCapacity>f.businessReserved)
+      ).map(f => String(f.id)));
+      options = [...options].filter(([id]) => available.has(id));
+    }
     const input = node(options ? "select" : "input", null, caption);
     input.name = field;
     input.required = !["BookingDate", "IssueDate", "StatusNote", "RequestedSeat", "FareAmount"].includes(field);
     if (options) {
       node("option", "Select " + caption.firstChild.textContent.toLowerCase(), input).value = "";
       for (const [value, label] of options) node("option", label, input).value = value;
-      if (choices[field] && field.endsWith("Status") && !row) input.value = choices[field][0];
+      if (choices[field] && (field.endsWith("Status") || field === "CabinClass") && !row) input.value = choices[field][0];
       else input.value = current;
-      if (links[field]?.size === 0) node("small", "Add a " + references[field].toLowerCase() + " record first.", caption);
+      if (links[field]?.size === 0) {
+        const help = node("small", "Add a " + references[field].toLowerCase() + " record first. ", caption);
+        node("a", "Open " + references[field], help).href = "/dashboard#" + references[field];
+      }
       continue;
     }
     input.type = field.endsWith("Time") ? "datetime-local" : field.endsWith("Date") ? "date" :
@@ -356,11 +385,34 @@ function openEditor({type, columns, links, airportCities}, row) {
       ["Capacity", "BusinessCapacity", "EconomyFare", "BusinessFare", "FareAmount", "Amount", "Salary"].includes(field) ? "number" : "text";
     if (input.type === "number") {
       input.step = ["Capacity", "BusinessCapacity"].includes(field) ? "1" : "0.01";
-      input.min = input.step;
+      input.min = field === "BusinessCapacity" ? "0" : input.step;
     }
     if (input.type === "datetime-local") input.step = "1";
     if (field === "StatusNote") { input.maxLength = 180; input.placeholder = "E.g. delayed due to heavy rain"; }
     input.value = input.type === "datetime-local" ? current.replace(" ", "T") : current;
+    if (!row && field === "BusinessCapacity") input.value = "0";
+    if (!row && field === "EconomyFare") input.value = "18000";
+    if (!row && field === "BusinessFare") input.value = "32000";
+  }
+  if (type === "Booking" && !row) {
+    const form = $("record-form");
+    const setFare = () => {
+      const flight = flightRows.find(f => String(f.id) === form.elements.FlightID.value);
+      if (flight) form.elements.FareAmount.value = form.elements.CabinClass.value === "Business" ? flight.businessFare : flight.economyFare;
+    };
+    form.elements.FlightID.onchange = setFare;
+    form.elements.CabinClass.onchange = setFare;
+  }
+  if (type === "Payment" && !row) {
+    const form = $("record-form");
+    form.elements.BookingID.onchange = () => {
+      const reservation = relatedRows.Booking.find(b => b[0] === form.elements.BookingID.value);
+      if (reservation?.[7]) form.elements.Amount.value = reservation[7];
+      else if (reservation) {
+        const flight = flightRows.find(f => String(f.id) === reservation[2]);
+        if (flight) form.elements.Amount.value = reservation[5] === "Business" ? flight.businessFare : flight.economyFare;
+      }
+    };
   }
   if (type === "Flight") {
     const weatherPanel = node("div", null, $("fields"), "guest-wide");

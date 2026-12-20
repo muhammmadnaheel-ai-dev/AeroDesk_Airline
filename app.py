@@ -1,5 +1,5 @@
 import hashlib
-from datetime import timedelta
+from datetime import datetime, timedelta
 import re
 import secrets
 import json
@@ -346,6 +346,85 @@ def portal_flights():
         return jsonify(flights)
 
 
+@app.get("/api/portal/network")
+def portal_network():
+    """A live directory includes carriers and airports even before flights exist."""
+    account = signed_in_account()
+    employee_id = account["employeeId"] if account and account["role"] == "employee" else None
+    with connect() as con, con.cursor() as cur:
+        airlines = cur.execute("""
+            SELECT al.AirlineID, al.AirlineName, al.Country,
+                   count(DISTINCT ac.AircraftID), count(DISTINCT f.FlightID),
+                   count(DISTINCT f.FlightID) FILTER (WHERE f.DepartureTime>LOCALTIMESTAMP
+                     AND f.FlightStatus IN ('Scheduled','Delayed'))
+            FROM Airline al LEFT JOIN Aircraft ac USING(AirlineID) LEFT JOIN Flight f USING(AircraftID)
+            WHERE (%s::int IS NULL OR al.AirlineID=(SELECT AirlineID FROM Employee WHERE EmployeeID=%s))
+            GROUP BY al.AirlineID ORDER BY al.AirlineName
+        """, (employee_id, employee_id)).fetchall()
+        airports = cur.execute("SELECT AirportID,AirportName,City,Country FROM Airport ORDER BY City,AirportName").fetchall()
+        aircraft = cur.execute("""
+            SELECT AircraftID,AirlineID,Model,Capacity,BusinessCapacity FROM Aircraft
+            WHERE (%s::int IS NULL OR AirlineID=(SELECT AirlineID FROM Employee WHERE EmployeeID=%s))
+            ORDER BY Model,AircraftID
+        """, (employee_id, employee_id)).fetchall()
+    return jsonify(
+        airlines=[dict(zip(("id","name","country","aircraft","flights","upcoming"), a)) for a in airlines],
+        airports=[dict(zip(("id","name","city","country"), a)) for a in airports],
+        aircraft=[dict(zip(("id","airlineId","model","capacity","businessCapacity"), a)) for a in aircraft]
+    )
+
+
+@app.post("/api/portal/publish-flight")
+def publish_flight():
+    if not operator_signed_in():
+        return operator_required()
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(error="Enter valid flight details."), 400
+    required = ("airlineId","departureAirportId","arrivalAirportId","departure","arrival","economyFare","businessFare")
+    if any(not isinstance(data.get(key), str) or not data[key].strip() for key in required):
+        return jsonify(error="Complete all flight details."), 400
+    try:
+        departure = datetime.fromisoformat(data["departure"])
+        arrival = datetime.fromisoformat(data["arrival"])
+        if departure.tzinfo is not None or arrival.tzinfo is not None or arrival <= departure:
+            return jsonify(error="Arrival must be after departure using local schedule times."), 400
+    except ValueError:
+        return jsonify(error="Enter valid departure and arrival times."), 400
+    with connect() as con, con.cursor() as cur:
+        cur.execute("SELECT pg_advisory_xact_lock(621314)")
+        if cur.execute("SELECT %s::timestamp <= LOCALTIMESTAMP", (departure,)).fetchone()[0]:
+            return jsonify(error="Departure must be in the future."), 400
+        if not cur.execute("SELECT 1 FROM Airline WHERE AirlineID=%s", (data["airlineId"],)).fetchone():
+            return jsonify(error="Select an existing airline."), 404
+        aircraft_id = data.get("aircraftId", "")
+        if not isinstance(aircraft_id, str):
+            return jsonify(error="Choose an existing aircraft or add a new one."), 400
+        if aircraft_id:
+            if not cur.execute("SELECT 1 FROM Aircraft WHERE AircraftID=%s AND AirlineID=%s",
+                               (aircraft_id, data["airlineId"])).fetchone():
+                return jsonify(error="Choose an aircraft from this airline."), 409
+        else:
+            model = data.get("model", "")
+            if not isinstance(model, str) or not model.strip() or len(model)>60:
+                return jsonify(error="Enter a valid aircraft model."), 400
+            try:
+                capacity = int(data.get("capacity", ""))
+                business = int(data.get("businessCapacity", "0"))
+            except (TypeError, ValueError):
+                return jsonify(error="Enter whole-number cabin capacities."), 400
+            if not 1 <= capacity <= 59994 or not 0 <= business <= capacity:
+                return jsonify(error="Business capacity must be between zero and total capacity."), 400
+            aircraft_id = insert(cur, "Aircraft", {"AirlineID":data["airlineId"], "Model":model.strip(),
+                                                  "Capacity":capacity, "BusinessCapacity":business}, "AircraftID")
+        flight_id = insert(cur, "Flight", {
+            "AircraftID":aircraft_id, "DepartureAirportID":data["departureAirportId"],
+            "ArrivalAirportID":data["arrivalAirportId"], "DepartureTime":data["departure"],
+            "ArrivalTime":data["arrival"], "EconomyFare":data["economyFare"], "BusinessFare":data["businessFare"]
+        }, "FlightID")
+    return jsonify(ok=True, id=flight_id), 201
+
+
 @app.get("/api/portal/seats/<int:flight>")
 def portal_seats(flight):
     account = signed_in_account()
@@ -399,15 +478,17 @@ def portal_admin_records():
     with connect() as con, con.cursor() as cur:
         rows=cur.execute("""
           SELECT b.BookingID,p.FullName,b.FlightID,b.CabinClass,b.RequestedSeat,b.BookingStatus,
-                 pay.Amount,pay.PaymentStatus,t.SeatNumber,t.TicketID
+                 pay.Amount,pay.PaymentStatus,t.SeatNumber,t.TicketID,al.AirlineName,d.City,a.City
           FROM Booking b JOIN Person p ON p.PersonID=b.PassengerID
+          JOIN Flight f USING(FlightID) JOIN Aircraft ac USING(AircraftID) JOIN Airline al USING(AirlineID)
+          JOIN Airport d ON d.AirportID=f.DepartureAirportID JOIN Airport a ON a.AirportID=f.ArrivalAirportID
           LEFT JOIN Payment pay USING(BookingID) LEFT JOIN Ticket t USING(BookingID)
           ORDER BY b.BookingID DESC
         """).fetchall()
         employees=cur.execute("""SELECT e.EmployeeID,p.FullName,p.Email,e.JobTitle,a.AccountID
           FROM Employee e JOIN Person p ON p.PersonID=e.EmployeeID LEFT JOIN Account a ON a.EmployeeID=e.EmployeeID
           ORDER BY p.FullName""").fetchall()
-    keys=("id","name","flight","cabin","requestedSeat","status","amount","payment","seat","ticket")
+    keys=("id","name","flight","cabin","requestedSeat","status","amount","payment","seat","ticket","airline","origin","destination")
     return jsonify(bookings=[dict(zip(keys,r)) for r in rows], employees=employees)
 
 
@@ -768,6 +849,11 @@ def crud(table, rid=None):
             for column, value in body.items() if column in cols[1:]
         }
         data = {column: value for column, value in data.items() if value != "" or column in {"StatusNote", "RequestedSeat"}}
+        if table == "Booking" and request.method == "POST" and "FareAmount" not in data and data.get("FlightID"):
+            fare = cur.execute("SELECT CASE WHEN %s='Business' THEN BusinessFare ELSE EconomyFare END FROM Flight WHERE FlightID=%s",
+                               (data.get("CabinClass", "Economy"), data["FlightID"])).fetchone()
+            if fare:
+                data["FareAmount"] = fare[0]
         person = {column: data.pop(column) for column in PERSON & data.keys()} if table in SUBTYPES else {}
         if request.method == "POST":
             if table in SUBTYPES:

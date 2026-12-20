@@ -10,3 +10,21 @@ dialog{border:1px solid #d4e2e3;border-radius:18px;padding:24px;min-width:min(90
 @media(max-width:1050px){.portal-passenger .profile,.portal-guest .profile{display:none}.portal-passenger .navigation,.portal-guest .navigation{gap:12px;padding:12px 20px}.search-form{grid-template-columns:repeat(2,minmax(0,1fr))}.search-form button{grid-column:1/-1}.grid{grid-template-columns:repeat(auto-fit,minmax(245px,1fr))}}
 @media(max-width:760px){body{display:block}.navigation{height:auto;position:static;padding:15px;gap:12px}.profile{display:none}nav{display:flex;overflow:auto}nav button,nav a{white-space:nowrap}.nav-group{display:none}.account-box{margin:0;padding:0;border:0}.navigation #logout{margin:0}.portal-passenger .navigation,.portal-guest .navigation{flex-wrap:wrap;position:static}.portal-passenger nav,.portal-guest nav{order:3;flex:0 0 100%;overflow:auto}.portal-passenger .account-box,.portal-guest .account-box{margin-left:auto}.portal-passenger .grid,.portal-guest .grid,.grid{grid-template-columns:1fr}main,.portal-passenger main,.portal-guest main{padding:20px}.page-heading{align-items:flex-start}.travel-hero{height:265px;padding:28px 23px}.travel-hero p{font-size:15px}.card{padding:16px}.assistant{right:16px;bottom:16px}.search-form{gap:8px}}
 @media print{body>*:not(dialog){display:none}dialog{position:static;border:0;box-shadow:none;max-width:100%;width:100%;margin:0}dialog button{display:none}}
+
+/* Keep booking and operations flows usable on compact displays. */
+main, .panel, .card, .grid, .tablewrap, .search-form {min-width:0}
+.form-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.form-columns[hidden]{display:none}
+.form-columns label{min-width:0;margin:6px 0}
+.form-columns input,.form-columns select,dialog input,dialog select{width:100%;min-width:0;max-width:100%}
+dialog{max-height:calc(100dvh - 24px);overflow:auto;margin:auto;min-width:min(90vw,380px)}
+dialog form{min-width:0}
+.airline-card .airline-icon{font-size:25px;display:grid;place-items:center;width:45px;height:45px;background:#dff3ed;color:#126c63;border-radius:12px}
+.airline-card h3{font-size:21px;overflow-wrap:anywhere}
+.airline-card .actions{margin-top:auto}
+.flight-filters>.primary{margin-top:14px}
+.portal-passenger .navigation,.portal-guest .navigation{gap:18px}
+.portal-passenger nav,.portal-guest nav{min-width:0}
+.card .route,.card p{overflow-wrap:anywhere}
+@media(max-width:900px){.portal-passenger .navigation,.portal-guest .navigation{flex-wrap:wrap}.portal-passenger nav,.portal-guest nav{order:3;flex:0 0 100%;overflow-x:auto;padding-bottom:2px}.portal-passenger .account-box,.portal-guest .account-box{margin-left:auto}.portal-passenger nav button,.portal-guest nav button{flex-shrink:0}.portal-admin .navigation,.portal-employee .navigation{overflow-x:hidden}.portal-admin .tablewrap{max-width:100%}}
+@media(max-width:600px){main,.portal-passenger main,.portal-guest main{padding:16px}.page-heading h1{font-size:26px}.page-heading p{font-size:13px}.page-heading{gap:8px}.page-heading>button{font-size:12px;padding:8px 11px;white-space:nowrap}.travel-hero{height:auto;min-height:205px;padding:22px 20px;margin-bottom:0}.travel-hero h2{font-size:33px}.search-form{grid-template-columns:1fr}.search-form button{width:100%}.form-columns{grid-template-columns:1fr}.seat-grid{grid-template-columns:repeat(6,minmax(0,1fr))}.seat-grid button{padding:9px 2px}.cabins>div{min-width:0;padding:9px}.cabins strong{font-size:13px}.cabins button{font-size:11px;white-space:normal}.portal-admin nav,.portal-employee nav{overflow-x:auto;max-width:100%;padding-bottom:5px}.portal-admin .navigation nav a,.portal-employee .navigation nav a{flex-shrink:0}.portal-admin .navigation nav button,.portal-employee .navigation nav button{flex-shrink:0}.assistant{padding:11px 14px;font-size:12px;right:13px;bottom:12px}footer{padding-bottom:45px}.weather-form{display:grid}.weather-form label{max-width:100%}}

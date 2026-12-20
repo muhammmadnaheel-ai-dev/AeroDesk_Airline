@@ -160,3 +160,9 @@ dialog::backdrop{background:#102e4185}
 @media(max-width:760px){.account-actions{gap:5px}.account-actions button{padding:7px 8px;font-size:11px}#account-name{display:none}.topbar{flex-wrap:wrap;gap:8px;padding-block:8px}}
 
 .route-weather{display:grid;gap:8px;margin-top:10px}.route-weather .weather-card{min-width:0}
+
+/* Linked records and tables remain readable on narrow screens. */
+.row-actions{flex-wrap:wrap}
+.row-actions a.quiet{display:inline-flex;align-items:center;text-decoration:none;white-space:nowrap}
+.table-wrap{max-width:100%;overflow-x:auto}
+@media(max-width:600px){.page-head h1{font-size:27px}.page-head .page-actions{flex-wrap:wrap}.row-actions{min-width:145px}.topbar{padding-inline:12px}.table-wrap{overscroll-behavior-x:contain}.dialog-head{gap:10px}dialog{max-height:calc(100dvh - 18px);overflow:auto}}
